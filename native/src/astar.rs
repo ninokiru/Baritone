@@ -253,7 +253,8 @@ pub fn find_path(
                         nodes[idx].prev = current;
                         if nodes[idx].heap_pos >= 0 {
                             // still in open set: restore heap order
-                            heap.sift_up(&mut nodes, nodes[idx].heap_pos as usize);
+                            let hp = nodes[idx].heap_pos as usize;
+                            heap.sift_up(&mut nodes, hp);
                         } else {
                             heap.insert(&mut nodes, idx);
                         }

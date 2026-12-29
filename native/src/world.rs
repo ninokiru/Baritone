@@ -62,26 +62,26 @@ impl<'a> World<'a> {
 
     #[inline]
     pub fn class(&self, x: i32, y: i32, z: i32) -> u8 {
-        self.get(x, y, z) & CLASS_MASK
+        self.get_or_wall(x, y, z) & CLASS_MASK
     }
 
     /// Break duration in ticks for a SOLID cell; 0 = unbreakable.
     #[inline]
     pub fn break_ticks(&self, x: i32, y: i32, z: i32) -> u8 {
-        self.get(x, y, z) >> 2
+        self.get_or_wall(x, y, z) >> 2
     }
 
     /// Walk-through (head/feet level): air or water. Mirrors MovementHelper.canWalkThrough
     /// on the packed representation.
     #[inline]
     pub fn passable(&self, x: i32, y: i32, z: i32) -> bool {
-        matches!(self.get(x, y, z) & CLASS_MASK, AIR | WATER)
+        matches!(self.get_or_wall(x, y, z) & CLASS_MASK, AIR | WATER)
     }
 
     /// Stand-on-able ground. Mirrors MovementHelper.canWalkOn on the packed representation.
     #[inline]
     pub fn walkable_ground(&self, x: i32, y: i32, z: i32) -> bool {
-        self.get(x, y, z) & CLASS_MASK == SOLID
+        self.get_or_wall(x, y, z) & CLASS_MASK == SOLID
     }
 
     /// Is there lava/danger within the given Chebyshev radius at foot level or one below?

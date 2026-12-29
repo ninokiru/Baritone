@@ -26,7 +26,7 @@ fn mining_cost(world: &World, x: i32, y: i32, z: i32, p: &MoveParams) -> f64 {
     if !p.allow_break {
         return COST_INF;
     }
-    let cell = world.get(x, y, z);
+    let cell = world.get_or_wall(x, y, z);
     if cell & CLASS_MASK != SOLID {
         return 0.0; // passable or water: nothing to mine
     }
@@ -77,8 +77,8 @@ pub fn traverse(world: &World, x: i32, y: i32, z: i32, dx: i32, dz: i32, p: &Mov
     if !world.contains(nx, y, nz) {
         return COST_INF;
     }
-    let feet = world.get(nx, y, nz);
-    let head = world.get(nx, y + 1, nz);
+    let feet = world.get_or_wall(nx, y, nz);
+    let head = world.get_or_wall(nx, y + 1, nz);
     if feet & CLASS_MASK == DANGER || head & CLASS_MASK == DANGER {
         return COST_INF;
     }
@@ -101,7 +101,7 @@ pub fn traverse(world: &World, x: i32, y: i32, z: i32, dx: i32, dz: i32, p: &Mov
         wc + h1 + h2 + lava_penalty(world, nx, y, nz, p)
     } else if feet & CLASS_MASK == AIR && head & CLASS_MASK == AIR && !world.walkable_ground(nx, y - 1, nz) {
         // bridge: need to place a block below the destination
-        if !p.allow_place || world.get(nx, y - 1, nz) & CLASS_MASK == WATER {
+        if !p.allow_place || world.get_or_wall(nx, y - 1, nz) & CLASS_MASK == WATER {
             return COST_INF; // no bridging over water/void without solid support logic
         }
         // we can back-place against the block we're standing on (mirrors the common case)
@@ -133,7 +133,7 @@ pub fn ascend(world: &World, x: i32, y: i32, z: i32, dx: i32, dz: i32, p: &MoveP
         return COST_INF;
     }
     // can't jump from water
-    if world.get(x, y, z) & CLASS_MASK == WATER {
+    if world.get_or_wall(x, y, z) & CLASS_MASK == WATER {
         return COST_INF;
     }
     jump_one_block_cost() + p.jump_penalty + lava_penalty(world, nx, y + 1, nz, p)
@@ -161,7 +161,7 @@ pub fn diagonal(world: &World, x: i32, y: i32, z: i32, dx: i32, dz: i32, p: &Mov
         return COST_INF;
     }
     // anything nonzero to break means edging around: slightly more than sqrt(2), no sprint
-    let breaking = world.get(nx, y, nz) & CLASS_MASK == SOLID || world.get(nx, y + 1, nz) & CLASS_MASK == SOLID;
+    let breaking = world.get_or_wall(nx, y, nz) & CLASS_MASK == SOLID || world.get_or_wall(nx, y + 1, nz) & CLASS_MASK == SOLID;
     if breaking {
         base * (std::f64::consts::SQRT_2 - 0.001)
     } else {

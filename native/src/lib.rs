@@ -12,6 +12,7 @@ use std::slice;
 
 use crate::astar::{find_path, Goal, GoalType};
 use crate::moves::MoveParams;
+use crate::world;
 use crate::world::World;
 
 /// Layout must match Java's `RustBridge.PARAM_LAYOUT`:
@@ -171,8 +172,8 @@ mod tests {
             let mut w = TestWorld { data: vec![0u8; (SX * SY * SZ) as usize] };
             for x in 0..SX {
                 for z in 0..SZ {
-                    w.set(x, FLOOR_Y as u32, z, world::SOLID | (5 << 2));
-                    w.set(x, (FLOOR_Y - 1) as u32, z, world::SOLID); // unbreakable below floor
+                    w.set(x, FLOOR_Y, z, world::SOLID | (5 << 2));
+                    w.set(x, FLOOR_Y - 1, z, world::SOLID); // unbreakable below floor
                 }
             }
             w
