@@ -32,6 +32,7 @@ import baritone.utils.BaritoneProcessHelper;
 import baritone.utils.BlockStateInterface;
 import net.minecraft.client.multiplayer.ClientLevel;
 import net.minecraft.core.BlockPos;
+import net.minecraft.core.Direction;
 import net.minecraft.world.entity.Entity;
 import net.minecraft.world.entity.item.ItemEntity;
 import net.minecraft.world.item.ItemStack;
@@ -459,13 +460,38 @@ public final class MineProcess extends BaritoneProcessHelper implements IMinePro
 
                 .filter(pos -> !blacklist.contains(pos))
 
-                .sorted(Comparator.comparingDouble(ctx.getBaritone().getPlayerContext().player().blockPosition()::distSqr))
+                .sorted(Comparator.comparingDouble(pos -> mineSelectionCost(ctx, pos)))
                 .collect(Collectors.toList());
 
         if (locs.size() > max) {
             return locs.subList(0, max);
         }
         return locs;
+    }
+
+    /**
+     * Selection cost for an ore candidate: distance from the player, plus a penalty per hidden
+     * (non-air, non-water) face when {@code minePreferExposedOres} is enabled. Exposed ores — the
+     * ones a player would actually see and walk up to — are preferred over fully encased ones,
+     * so Baritone digs far fewer blind tunnels.
+     */
+    private static double mineSelectionCost(CalculationContext ctx, BlockPos pos) {
+        double distSq = ctx.getBaritone().getPlayerContext().player().blockPosition().distSqr(pos);
+        if (!Baritone.settings().minePreferExposedOres.value) {
+            return distSq;
+        }
+        return distSq + countHiddenFaces(ctx, pos) * Baritone.settings().mineExposedOrePenalty.value;
+    }
+
+    private static int countHiddenFaces(CalculationContext ctx, BlockPos pos) {
+        int hidden = 0;
+        for (Direction dir : Direction.values()) {
+            Block face = ctx.getBlock(pos.getX() + dir.getStepX(), pos.getY() + dir.getStepY(), pos.getZ() + dir.getStepZ());
+            if (!(face instanceof AirBlock) && face != Blocks.WATER) {
+                hidden++; // lava and solid blocks both count as hidden: neither is a way a player would approach
+            }
+        }
+        return hidden;
     }
 
     public static boolean isNextToAir(CalculationContext ctx, BlockPos pos) {

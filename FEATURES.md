@@ -13,6 +13,13 @@
 - **Parkour** Sprint jumping over 1, 2, or 3 block gaps
 - **Parkour place** Sprint jumping over a 3 block gap and placing the block to land on while executing the jump. It's really cool.
 - **Pigs** It can sort of control pigs. I wouldn't rely on it though.
+- **Lava proximity avoidance** Beyond the hard rule of never breaking blocks adjacent to liquids, Baritone adds a soft cost penalty to movements that end close to visible lava (see `lavaProximityPenalty` and `lavaProximityRadius`). It prefers routes that keep a distance from lava shores when one exists, but still takes the short path past lava if there's no better option.
+
+# Human-like mining
+
+- **Exposed-ore preference** When picking which ore to mine first, Baritone weights each candidate by distance *and* how buried it is (see `minePreferExposedOres` and `mineExposedOrePenalty`). It walks up to ores it can actually see from a cave or tunnel instead of digging blind tunnels straight through stone.
+- **Irregular break rhythm** While mining, the pause between consecutive block breaks is randomized (see `humanBreakPacing`), so the bot doesn't break blocks with a constant metronome tempo.
+- **A\* tie-breaking** On plateaus of equal cost (flat plains, uniform caves), the pathfinder expands deeper nodes first, which finds paths faster and with far fewer nodes considered.
 
 # Pathing method
 

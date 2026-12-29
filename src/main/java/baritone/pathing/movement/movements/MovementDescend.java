@@ -132,6 +132,7 @@ public class MovementDescend extends Movement {
         res.y = y - 1;
         res.z = destZ;
         res.cost = totalCost;
+        res.cost += MovementHelper.lavaProximityPenalty(context, destX, y - 1, destZ);
     }
 
     public static boolean dynamicFallCost(CalculationContext context, int x, int y, int z, int destX, int destZ, double frontBreak, BlockState below, MutableMoveResult res) {

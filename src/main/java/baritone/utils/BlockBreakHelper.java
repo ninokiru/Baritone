@@ -17,6 +17,7 @@
 
 package baritone.utils;
 
+import baritone.Baritone;
 import baritone.api.BaritoneAPI;
 import baritone.api.utils.IPlayerContext;
 import baritone.utils.accessor.IPlayerControllerMP;
@@ -34,11 +35,13 @@ public final class BlockBreakHelper {
     private static final int BASE_BREAK_DELAY = 1;
 
     private final IPlayerContext ctx;
+    private final Baritone baritone;
     private boolean wasHitting;
     private int breakDelayTimer = 0;
 
-    BlockBreakHelper(IPlayerContext ctx) {
+    BlockBreakHelper(IPlayerContext ctx, Baritone baritone) {
         this.ctx = ctx;
+        this.baritone = baritone;
     }
 
     public void stopBreakingBlock() {
@@ -71,6 +74,11 @@ public final class BlockBreakHelper {
                 if (ctx.playerController().hasBrokenBlock()) { // block broken this tick
                     // break delay timer only applies for multi-tick block breaks like vanilla
                     breakDelayTimer = BaritoneAPI.getSettings().blockBreakSpeed.value - BASE_BREAK_DELAY;
+                    // while mining, randomize the delay between breaks so the rhythm looks human
+                    int humanPacing = BaritoneAPI.getSettings().humanBreakPacing.value;
+                    if (humanPacing > 0 && baritone.getMineProcess().isActive()) {
+                        breakDelayTimer += (int) (Math.random() * (humanPacing + 1));
+                    }
                     // must reset controller's destroy delay to prevent the client from delaying itself unnecessarily
                     ((IPlayerControllerMP) ctx.minecraft().gameMode).setDestroyDelay(0);
                 }

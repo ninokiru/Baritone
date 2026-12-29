@@ -257,6 +257,7 @@ public class MovementDiagonal extends Movement {
         }
         res.x = destX;
         res.z = destZ;
+        res.cost += MovementHelper.lavaProximityPenalty(context, destX, res.y, destZ);
     }
 
     @Override

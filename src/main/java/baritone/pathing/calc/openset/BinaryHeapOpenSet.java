@@ -52,6 +52,22 @@ public final class BinaryHeapOpenSet implements IOpenSet {
         this.array = new PathNode[size];
     }
 
+    /**
+     * Heap ordering: primarily by combined cost (f = g + h). On exact ties, prefer the node with the
+     * higher g (equivalently, the lower h), i.e. the one deeper along the path and closer to the goal.
+     * <p>
+     * This is the classic A* tie-break: on large plateaus of equal cost (which are very common in
+     * Minecraft — flat plains, uniform caves), expanding deeper nodes first dramatically reduces the
+     * number of nodes expanded. It never changes which path is optimal, only the order equal-cost
+     * nodes are expanded in.
+     */
+    private static boolean cheaper(PathNode a, PathNode b) {
+        if (a.combinedCost != b.combinedCost) {
+            return a.combinedCost < b.combinedCost;
+        }
+        return a.cost > b.cost;
+    }
+
     public int size() {
         return size;
     }
@@ -71,9 +87,8 @@ public final class BinaryHeapOpenSet implements IOpenSet {
     public final void update(PathNode val) {
         int index = val.heapPosition;
         int parentInd = index >>> 1;
-        double cost = val.combinedCost;
         PathNode parentNode = array[parentInd];
-        while (index > 1 && parentNode.combinedCost > cost) {
+        while (index > 1 && cheaper(val, parentNode)) {
             array[index] = parentNode;
             array[parentInd] = val;
             val.heapPosition = parentInd;
@@ -106,20 +121,16 @@ public final class BinaryHeapOpenSet implements IOpenSet {
         }
         int index = 1;
         int smallerChild = 2;
-        double cost = val.combinedCost;
         do {
             PathNode smallerChildNode = array[smallerChild];
-            double smallerChildCost = smallerChildNode.combinedCost;
             if (smallerChild < size) {
                 PathNode rightChildNode = array[smallerChild + 1];
-                double rightChildCost = rightChildNode.combinedCost;
-                if (smallerChildCost > rightChildCost) {
+                if (cheaper(rightChildNode, smallerChildNode)) {
                     smallerChild++;
-                    smallerChildCost = rightChildCost;
                     smallerChildNode = rightChildNode;
                 }
             }
-            if (cost <= smallerChildCost) {
+            if (!cheaper(smallerChildNode, val)) {
                 break;
             }
             array[index] = smallerChildNode;

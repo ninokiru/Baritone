@@ -79,6 +79,7 @@ public class MovementTraverse extends Movement {
         BlockState pb1 = context.get(destX, y, destZ);
         BlockState destOn = context.get(destX, y - 1, destZ);
         BlockState srcDown = context.get(x, y - 1, z);
+        double lavaPenalty = MovementHelper.lavaProximityPenalty(context, destX, y, destZ);
         Block srcDownBlock = srcDown.getBlock();
         boolean standingOnABlock = MovementHelper.mustBeSolidToWalkOn(context, x, y - 1, z, srcDown);
         boolean frostWalker = standingOnABlock && !context.assumeWalkOnWater && MovementHelper.canUseFrostWalker(context, destOn);
@@ -116,13 +117,13 @@ public class MovementTraverse extends Movement {
                     // Don't check for soul sand, since we can sprint on that too
                     WC *= SPRINT_MULTIPLIER;
                 }
-                return WC;
+                return WC + lavaPenalty;
             }
             if (MovementHelper.isClimbable(srcDownBlock)) {
                 hardness1 *= 5;
                 hardness2 *= 5;
             }
-            return WC + hardness1 + hardness2;
+            return WC + hardness1 + hardness2 + lavaPenalty;
         } else {//this is a bridge, so we need to place a block
             if (MovementHelper.isClimbable(srcDownBlock)) {
                 return COST_INF;
@@ -151,7 +152,7 @@ public class MovementTraverse extends Movement {
                         continue;
                     }
                     if (MovementHelper.canPlaceAgainst(context.bsi, againstX, againstY, againstZ)) { // found a side place option
-                        return WC + placeCost + hardness1 + hardness2;
+                        return WC + placeCost + hardness1 + hardness2 + lavaPenalty;
                     }
                 }
                 // now that we've checked all possible directions to side place, we actually need to backplace
@@ -166,7 +167,7 @@ public class MovementTraverse extends Movement {
                     return COST_INF; // we can stand on these but can't place against them
                 }
                 WC = WC * (SNEAK_ONE_BLOCK_COST / WALK_ONE_BLOCK_COST);//since we are sneak backplacing, we are sneaking lol
-                return WC + placeCost + hardness1 + hardness2;
+                return WC + placeCost + hardness1 + hardness2 + lavaPenalty;
             }
             return COST_INF;
         }

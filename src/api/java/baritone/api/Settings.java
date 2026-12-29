@@ -41,6 +41,7 @@ import java.lang.annotation.Retention;
 import java.lang.annotation.RetentionPolicy;
 import java.lang.annotation.Target;
 import java.lang.reflect.Field;
+import java.lang.reflect.Method;
 import java.lang.reflect.ParameterizedType;
 import java.lang.reflect.Type;
 import java.util.List;
@@ -146,6 +147,23 @@ public final class Settings {
      * Enable if you have mods adding custom fluid physics.
      */
     public final Setting<Boolean> strictLiquidCheck = new Setting<>(false);
+
+    /**
+     * A soft cost penalty (in ticks) added to a movement whose destination is close to visible lava,
+     * scaled by how close the lava is (closer lava costs more) and by {@link #lavaProximityRadius}.
+     * <p>
+     * Unlike the hard rule of never breaking blocks adjacent to liquids, this is a gradient: Baritone
+     * will prefer routes that keep a distance from lava shores when one exists, but will still take a
+     * short hop past lava if there's no better option. Set to 0 to disable.
+     */
+    public final Setting<Double> lavaProximityPenalty = new Setting<>(30D);
+
+    /**
+     * How far (in blocks, Chebyshev distance) to scan around a movement destination for lava when
+     * {@link #lavaProximityPenalty} is enabled. Higher values keep a larger safety margin from lava
+     * at a small cost to path calculation speed. 1 only penalizes walking directly next to lava.
+     */
+    public final Setting<Integer> lavaProximityRadius = new Setting<>(1);
 
     /**
      * Allow Baritone to fall arbitrary distances and place a water bucket beneath it.
@@ -1143,6 +1161,30 @@ public final class Settings {
     /**
      * While mining, should it also consider dropped items of the correct type as a pathing destination (as well as ore blocks)?
      */
+    /**
+     * When picking which ore to path towards first, prefer ores that are exposed to air (visible from
+     * a cave or an existing tunnel) over ores that are fully encased in stone, weighted by
+     * {@link #mineExposedOrePenalty}.
+     * <p>
+     * This makes Baritone's mining look a lot more like a player: it walks up to ores it can actually
+     * see instead of digging long blind tunnels straight through the stone.
+     */
+    public final Setting<Boolean> minePreferExposedOres = new Setting<>(true);
+
+    /**
+     * The cost added per hidden (non-air) face of an ore candidate when {@link #minePreferExposedOres}
+     * is enabled. Higher values make Baritone more strongly prefer exposed ores over close-but-encased
+     * ones; lower values stay closer to pure nearest-first ordering.
+     */
+    public final Setting<Double> mineExposedOrePenalty = new Setting<>(50D);
+
+    /**
+     * Extra ticks of break delay, randomized between 0 and this value, added after breaking each block
+     * while a mine process is active. This gives consecutive block breaks an irregular, human-like
+     * rhythm instead of a constant metronome tempo. Set to 0 to disable.
+     */
+    public final Setting<Integer> humanBreakPacing = new Setting<>(3);
+
     public final Setting<Boolean> mineScanDroppedItems = new Setting<>(true);
 
     /**
@@ -1281,7 +1323,7 @@ public final class Settings {
     public final Setting<Consumer<Component>> logger = new Setting<>((msg) -> {
         try {
             final GuiMessageTag tag = useMessageTag.value ? Helper.MESSAGE_TAG : null;
-            Minecraft.getInstance().gui.hud.getChat().addPlayerMessage(msg, null, tag);
+            chatComponent().addPlayerMessage(msg, null, tag);
         } catch (Throwable t) {
             LOGGER.warn("Failed to log message to chat: " + msg.getString(), t);
         }
@@ -1706,5 +1748,40 @@ public final class Settings {
             }
         }
         return result;
+    }
+
+    /**
+     * Resolves the chat component across versions: 26.3 moved it into {@code gui.hud}, while
+     * 26.1.x exposes {@code gui.getChat()} directly. Resolved reflectively so a single build
+     * targets both versions.
+     */
+    private static net.minecraft.client.gui.components.ChatComponent chatComponent() throws ReflectiveOperationException {
+        net.minecraft.client.gui.Gui gui = Minecraft.getInstance().gui;
+        if (GUI_HUD_FIELD != null) { // 26.3+: gui.hud.getChat()
+            return (net.minecraft.client.gui.components.ChatComponent) GUI_HUD_GET_CHAT.invoke(GUI_HUD_FIELD.get(gui));
+        }
+        return (net.minecraft.client.gui.components.ChatComponent) GUI_GET_CHAT.invoke(gui); // 26.1.x: gui.getChat()
+    }
+
+    private static final Field GUI_HUD_FIELD;
+    private static final Method GUI_HUD_GET_CHAT;
+    private static final Method GUI_GET_CHAT;
+
+    static {
+        Field hud = null;
+        Method hudGetChat = null;
+        try {
+            hud = net.minecraft.client.gui.Gui.class.getField("hud"); // 26.3+
+            hudGetChat = hud.getType().getMethod("getChat");
+        } catch (ReflectiveOperationException ignored) {
+        }
+        Method guiGetChat = null;
+        try {
+            guiGetChat = net.minecraft.client.gui.Gui.class.getMethod("getChat"); // 26.1.x
+        } catch (ReflectiveOperationException ignored) {
+        }
+        GUI_HUD_FIELD = hud;
+        GUI_HUD_GET_CHAT = hudGetChat;
+        GUI_GET_CHAT = guiGetChat;
     }
 }

@@ -600,6 +600,44 @@ public interface MovementHelper extends ActionCosts, Helper {
             || block == Blocks.TWISTING_VINES_PLANT;
     }
 
+    /**
+     * Returns a cost penalty based on how close the specified position is to visible lava, or 0 if
+     * the {@code lavaProximityPenalty} setting is disabled or there is no lava within
+     * {@code lavaProximityRadius} blocks. Lava below foot level counts as fully adjacent, since it
+     * can flow up into a mined block or be fallen into.
+     */
+    static double lavaProximityPenalty(CalculationContext context, int x, int y, int z) {
+        if (context.lavaProximityPenalty <= 0 || context.lavaProximityRadius <= 0) {
+            return 0;
+        }
+        if (Baritone.settings().assumeWalkOnLava.value) {
+            return 0; // nether jesus mode intentionally walks on lava, don't fight it
+        }
+        int radius = context.lavaProximityRadius;
+        for (int r = 1; r <= radius; r++) {
+            for (int dx = -r; dx <= r; dx++) {
+                for (int dz = -r; dz <= r; dz++) {
+                    if (Math.max(Math.abs(dx), Math.abs(dz)) != r) {
+                        continue; // only scan the perimeter of each ring
+                    }
+                    if (isLava(context.get(x + dx, y, z + dz))) {
+                        return context.lavaProximityPenalty * (radius - r + 1) / (double) radius;
+                    }
+                }
+            }
+            if (r == 1) {
+                for (int dx = -1; dx <= 1; dx++) {
+                    for (int dz = -1; dz <= 1; dz++) {
+                        if (isLava(context.get(x + dx, y - 1, z + dz))) {
+                            return context.lavaProximityPenalty;
+                        }
+                    }
+                }
+            }
+        }
+        return 0;
+    }
+
     static double getMiningDurationTicks(CalculationContext context, int x, int y, int z, boolean includeFalling) {
         return getMiningDurationTicks(context, x, y, z, context.get(x, y, z), includeFalling);
     }
