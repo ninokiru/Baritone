@@ -1,0 +1,105 @@
+# Creates a GitHub Release when a tag like v1.0.0 is pushed.
+# Release notes are taken from the matching "## vX.Y.Z" section of CHANGELOG.md
+# (falls back to the whole file if no section matches).
+
+name: Release
+
+on:
+  push:
+    tags:
+      - 'v*'
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          # default (empty) builds the minecraft_version from gradle.properties (26.3)
+          - mc_version: ''
+            suffix: 'mc26.3'
+            experimental: false
+          # 26.1.2 is experimental: the render layer still targets the 26.3 API
+          - mc_version: '26.1.2'
+            suffix: 'mc26.1.2'
+            experimental: true
+
+    continue-on-error: ${{ matrix.experimental }}
+
+    runs-on: ubuntu-latest
+
+    steps:
+    - uses: actions/checkout@v6
+      with:
+        fetch-depth: 0
+
+    - name: Set up JDK 25
+      uses: actions/setup-java@v5
+      with:
+        java-version: '25'
+        distribution: 'zulu'
+        cache: gradle
+
+    - name: Grant execute permission for gradlew
+      run: chmod +x gradlew
+
+    - name: Build with Gradle (${{ matrix.suffix }})
+      run: |
+        VERSION="$(git describe --always --tags --first-parent | cut -c2-)"
+        if [ -n "${{ matrix.mc_version }}" ]; then
+          ./gradlew build -Pmod_version="$VERSION" -Pminecraft_version=${{ matrix.mc_version }}
+        else
+          ./gradlew build -Pmod_version="$VERSION"
+        fi
+
+    - name: Archive Artifacts (${{ matrix.suffix }})
+      uses: actions/upload-artifact@v7
+      with:
+        name: Artifacts-${{ matrix.suffix }}
+        path: dist/
+
+    - name: Archive mapping.txt (${{ matrix.suffix }})
+      uses: actions/upload-artifact@v7
+      with:
+        name: Mappings-${{ matrix.suffix }}
+        path: mapping/
+
+  publish:
+    needs: build
+    if: startsWith(github.ref, 'refs/tags/v')
+    runs-on: ubuntu-latest
+
+    steps:
+    - uses: actions/checkout@v6
+
+    - name: Download built jars
+      uses: actions/download-artifact@v7
+      with:
+        pattern: Artifacts-*
+        merge-multiple: true
+        path: jars
+        if-no-files-found: ignore
+
+    - name: Extract release notes from CHANGELOG.md
+      run: |
+        awk -v tag="${GITHUB_REF_NAME}" '
+          $0 == "## " tag {f=1; next}
+          f && /^## / {exit}
+          f {print}
+        ' CHANGELOG.md > notes.txt
+        # fall back to the whole changelog when no section matches the tag
+        [ -s notes.txt ] || cp CHANGELOG.md notes.txt
+        echo "---- release notes ----"
+        cat notes.txt
+
+    - name: Create GitHub Release
+      uses: softprops/action-gh-release@v2
+      with:
+        name: Baritone ${{ github.ref_name }}
+        body_path: notes.txt
+        files: jars/*.jar
+        fail_on_unmatched_files: false
