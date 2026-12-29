@@ -150,6 +150,19 @@ dependencies {
     testImplementation 'junit:junit:4.13.2'
 }
 
+// Experimental native pathfinding engine (see native/). Not wired into the normal
+// build: run `gradlew buildRust` (needs cargo) and point rustPathfinderLibPath at
+// the output, or let CI build and publish it.
+tasks.register('buildRust', Exec) {
+    workingDir = file('native')
+    commandLine 'cargo', 'build', '--release'
+}
+
+tasks.register('testRust', Exec) {
+    workingDir = file('native')
+    commandLine 'cargo', 'test', '--release'
+}
+
 jar {
     from sourceSets.main.output, sourceSets.launch.output, sourceSets.api.output
 }

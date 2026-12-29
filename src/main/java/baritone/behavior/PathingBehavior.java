@@ -30,6 +30,7 @@ import baritone.api.utils.PathCalculationResult;
 import baritone.api.utils.interfaces.IGoalRenderPos;
 import baritone.pathing.calc.AStarPathFinder;
 import baritone.pathing.calc.AbstractNodeCostSearch;
+import baritone.pathing.calc.RustPathFinder;
 import baritone.pathing.movement.CalculationContext;
 import baritone.pathing.movement.MovementHelper;
 import baritone.pathing.path.PathExecutor;
@@ -571,6 +572,13 @@ public final class PathingBehavior extends Behavior implements IPathingBehavior,
         var sub = feet.subtract(realStart);
         if (feet.getY() == realStart.getY() && Math.abs(sub.getX()) <= 1 && Math.abs(sub.getZ()) <= 1) {
             realStart = feet;
+        }
+        // experimental: let the native Rust engine handle supported long-distance goals.
+        // It receives a packed world snapshot, returns a full path, and the Java executor
+        // re-validates every move anyway; any failure falls back to the Java engine.
+        RustPathFinder rust = RustPathFinder.tryCreate(realStart, start.getX(), start.getY(), start.getZ(), transformed, context, previous);
+        if (rust != null) {
+            return rust;
         }
         return new AStarPathFinder(realStart, start.getX(), start.getY(), start.getZ(), transformed, favoring, context);
 

@@ -1185,6 +1185,37 @@ public final class Settings {
      */
     public final Setting<Integer> humanBreakPacing = new Setting<>(3);
 
+    /**
+     * Experimental: use the native Rust A* engine (see {@code native/} in the repo root) for
+     * supported long-distance goals ({@code GoalBlock} / {@code GoalXZ} farther than
+     * {@link #rustPathfinderMinDistance}). The engine receives a packed world snapshot and
+     * returns a full path in a single call; every movement is still re-validated by the Java
+     * executor, and any failure falls back to the regular Java engine. Requires the native
+     * library to be built (cargo build --release) and its path set in {@link #rustPathfinderLibPath}.
+     */
+    public final Setting<Boolean> useRustPathfinder = new Setting<>(false);
+
+    /**
+     * Absolute path to the native Rust pathfinder library (e.g.
+     * {@code native/target/release/libbaritone_pathfinder.so} or
+     * {@code ...\baritone_pathfinder.dll}). Empty disables the Rust engine.
+     */
+    public final Setting<String> rustPathfinderLibPath = new Setting<>("");
+
+    /**
+     * Minimum straight-line distance (in blocks) between the start and the goal before the
+     * Rust pathfinder is considered. Shorter searches stay on the Java engine.
+     */
+    public final Setting<Integer> rustPathfinderMinDistance = new Setting<>(128);
+
+    /**
+     * Half-size (in blocks) of the cuboid world snapshot handed to the Rust pathfinder.
+     * The snapshot spans {@code 2*rustSnapshotRadius+1} blocks in X and Z around the start.
+     * Paths that would leave the region return a partial path, which normal segment
+     * splicing continues from.
+     */
+    public final Setting<Integer> rustSnapshotRadius = new Setting<>(128);
+
     public final Setting<Boolean> mineScanDroppedItems = new Setting<>(true);
 
     /**

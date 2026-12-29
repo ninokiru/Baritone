@@ -47,6 +47,13 @@ jobs:
     - name: Grant execute permission for gradlew
       run: chmod +x gradlew
 
+    - name: Build & test the Rust pathfinding engine
+      run: |
+        cd native
+        cargo test --release 2>&1 | tail -30
+        cargo build --release
+        cd ..
+
     - name: Build with Gradle (${{ matrix.suffix }})
       run: |
         VERSION="$(git describe --always --tags --first-parent | cut -c2-)"
@@ -68,6 +75,12 @@ jobs:
         name: Mappings-${{ matrix.suffix }}
         path: mapping/
 
+    - name: Archive Rust native library (${{ matrix.suffix }})
+      uses: actions/upload-artifact@v7
+      with:
+        name: Rust-native-${{ matrix.suffix }}
+        path: native/target/release/libbaritone_pathfinder.so
+
   publish:
     needs: build
     if: startsWith(github.ref, 'refs/tags/v')
@@ -80,6 +93,14 @@ jobs:
       uses: actions/download-artifact@v7
       with:
         pattern: Artifacts-*
+        merge-multiple: true
+        path: jars
+        if-no-files-found: ignore
+
+    - name: Download Rust native libraries
+      uses: actions/download-artifact@v7
+      with:
+        pattern: Rust-native-*
         merge-multiple: true
         path: jars
         if-no-files-found: ignore
@@ -102,4 +123,10 @@ jobs:
         name: Baritone ${{ github.ref_name }}
         body_path: notes.txt
         files: jars/*.jar
+        fail_on_unmatched_files: false
+
+    - name: Attach Rust native library to release
+      uses: softprops/action-gh-release@v2
+      with:
+        files: jars/*.so
         fail_on_unmatched_files: false
