@@ -1,7 +1,6 @@
 # Installation
 
-The easiest way to install Baritone is to install it as Forge/Neoforge/Fabric mod, but if you know how you can also use it with a custom `version.json`
-(Examples: [1.14.4](https://www.dropbox.com/s/rkml3hjokd3qv0m/1.14.4-Baritone.zip?dl=1), [1.15.2](https://www.dropbox.com/s/8rx6f0kts9hvd4f/1.15.2-Baritone.zip?dl=1), [1.16.5](https://www.dropbox.com/s/i6f292o2i7o9acp/1.16.5-Baritone.zip?dl=1)).
+The easiest way to install Baritone is to install it as Forge/Neoforge/Fabric mod, but if you know how you can also use it with a custom `version.json`.
 
 Once Baritone is installed, look [here](USAGE.md) for instructions on how to use it.
 
@@ -13,9 +12,9 @@ Link to the releases page: [Releases](https://github.com/cabaletta/baritone/rele
 
 The mapping between Minecraft versions and major Baritone versions is as follows
 
-| Minecraft version | 1.12 | 1.13 | 1.14 | 1.15 | 1.16 | 1.17 | 1.18 | 1.19 | 1.20  | 1.21  | 1.21.4 | 1.21.5 |  1.21.6 - 1.21.8 |
-|-------------------|------|------|------|------|------|------|------|------|-------|-------|--------|--------|------------------|
-| Baritone version  | v1.2 | v1.3 | v1.4 | v1.5 | v1.6 | v1.7 | v1.8 | v1.9 | v1.10 | v1.11 | v1.13  | v1.14  | v1.15            |
+| Minecraft version | 1.20  | 1.21  | 1.21.4 | 1.21.5 |  1.21.6 - 1.21.8 |
+|-------------------|-------|-------|--------|--------|------------------|
+| Baritone version  | v1.10 | v1.11 | v1.13  | v1.14  | v1.15            |
 
 Any official release will be GPG signed by leijurv (44A3EA646EADAC6A). Please verify that the hash of the file you download is in `checksums.txt` and that `checksums_signed.asc` is a valid signature by that public keys of `checksums.txt`.
 
@@ -44,6 +43,12 @@ If you build from source you will also find mapping files in the `dist` director
 
 ## Build it yourself
 
+By default Baritone builds against Minecraft `26.3` (see `gradle.properties`). To build against Minecraft **26.1.2**, pass the Minecraft version as a Gradle property:
+
+```
+./gradlew build -Pminecraft_version=26.1.2
+```
+
 - Clone or download Baritone
 
   ![Image](https://i.imgur.com/kbqBtoN.png)
@@ -58,9 +63,6 @@ The recommended Java versions by Minecraft version are
 
 | Minecraft version             | Java version  |
 |-------------------------------|---------------|
-| 1.12.2 - 1.16.5               | 8             |
-| 1.17.1                        | 16            |
-| 1.18.2 - 1.20.4               | 17            |
 | 1.20.5 - 1.21.8               | 21            |
 
 Download java: <https://adoptium.net/>
@@ -75,15 +77,11 @@ For more details, see [the build ci action](/.github/workflows/gradle_build.yml)
 
 For most branches `gradlew build` should build everything, but there are exceptions and this file might be out of date.
 
-More specifically, on older branches the setup used to be that `gradlew build` builds the tweaker jar
-and `gradlew build -Pbaritone.forge_build` / `gradlew build -Pbaritone.fabric_build` are needed to build
-for Forge/Fabric instead. And you might have to run `setupDecompWorkspace` first.
-
 ## IntelliJ
 
 - Open the project in IntelliJ as a Gradle project
 - Refresh the Gradle project (or, to be safe, just restart IntelliJ)
-- Depending on the minecraft version, you may need to run `setupDecompWorkspace` or `genIntellijRuns` in order to get everything working
+- You may need to run `genIntellijRuns` in order to get everything working
 
 ## Github Actions
 
