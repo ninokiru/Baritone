@@ -5,10 +5,28 @@ name: Java CI with Gradle
 
 on:
   push:
+    branches:
+      - '**'
+    tags-ignore:
+      - 'v*'
   pull_request:
 
 jobs:
   build:
+    strategy:
+      fail-fast: false
+      matrix:
+        # default (empty) builds the minecraft_version from gradle.properties (26.3)
+        include:
+          - mc_version: ''
+            suffix: 'mc26.3'
+            experimental: false
+          # 26.1.2 is experimental: the render layer still targets the 26.3 API
+          - mc_version: '26.1.2'
+            suffix: 'mc26.1.2'
+            experimental: true
+
+    continue-on-error: ${{ matrix.experimental }}
 
     runs-on: ubuntu-latest
 
@@ -26,18 +44,24 @@ jobs:
 
     - name: Grant execute permission for gradlew
       run: chmod +x gradlew
-      
-    - name: Build with Gradle
-      run: ./gradlew build -Pmod_version="$(git describe --always --tags --first-parent | cut -c2-)"
 
-    - name: Archive Artifacts
+    - name: Build with Gradle (${{ matrix.suffix }})
+      run: |
+        VERSION="$(git describe --always --tags --first-parent | cut -c2-)"
+        if [ -n "${{ matrix.mc_version }}" ]; then
+          ./gradlew build -Pmod_version="$VERSION" -Pminecraft_version=${{ matrix.mc_version }}
+        else
+          ./gradlew build -Pmod_version="$VERSION"
+        fi
+
+    - name: Archive Artifacts (${{ matrix.suffix }})
       uses: actions/upload-artifact@v7
       with:
-        name: Artifacts
+        name: Artifacts-${{ matrix.suffix }}
         path: dist/
-        
-    - name: Archive mapping.txt
+
+    - name: Archive mapping.txt (${{ matrix.suffix }})
       uses: actions/upload-artifact@v7
       with:
-        name: Mappings
+        name: Mappings-${{ matrix.suffix }}
         path: mapping/

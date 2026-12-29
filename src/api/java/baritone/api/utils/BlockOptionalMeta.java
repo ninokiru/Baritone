@@ -32,6 +32,7 @@ import net.minecraft.server.MinecraftServer;
 import net.minecraft.server.RegistryLayer;
 import net.minecraft.server.ReloadableServerRegistries;
 import net.minecraft.server.level.ServerLevel;
+import net.minecraft.server.packs.PackResources;
 import net.minecraft.server.packs.PackType;
 import net.minecraft.server.packs.VanillaPackResources;
 import net.minecraft.server.packs.repository.ServerPacksSource;
@@ -60,6 +61,7 @@ import sun.misc.Unsafe;
 
 import javax.annotation.Nonnull;
 import java.lang.reflect.Field;
+import java.lang.reflect.InvocationTargetException;
 import java.lang.reflect.Method;
 import java.util.*;
 import java.util.concurrent.CompletableFuture;
@@ -301,26 +303,74 @@ public final class BlockOptionalMeta {
             }
         }
 
+        /**
+         * The registry layer holding the world + gameplay registries, right after the static layer.
+         * Renamed {@code WORLDGEN} → {@code WORLD} in 26.3; resolved reflectively so a single build
+         * targets both 26.1.x and 26.3.
+         */
+        private static final RegistryLayer WORLD_LAYER = resolveWorldLayer();
+
+        private static RegistryLayer resolveWorldLayer() {
+            for (String name : new String[]{"WORLD", "WORLDGEN"}) {
+                try {
+                    return (RegistryLayer) RegistryLayer.class.getField(name).get(null);
+                } catch (NoSuchFieldException | IllegalAccessException ignored) {
+                }
+            }
+            throw new IllegalStateException("Unable to resolve the world registry layer");
+        }
+
+        private static List<PackResources> vanillaServerPacks() {
+            // VanillaPackResources implements PackResources in 26.1.x but is a plain wrapper in 26.3,
+            // so keep it as an Object at compile time and only reach for PackResources reflectively
+            Object pack = ServerPacksSource.createVanillaPackSource();
+            try {
+                return List.of((PackResources) pack.getClass().getMethod("fullResources").invoke(pack)); // 26.3+
+            } catch (NoSuchMethodException e) {
+                return List.of((PackResources) pack); // 26.1.x: the pack itself is the full resource pack
+            } catch (IllegalAccessException | InvocationTargetException e) {
+                throw new RuntimeException(e);
+            }
+        }
+
+        @SuppressWarnings("unchecked")
+        private static List<RegistryDataLoader.RegistryData<?>> worldRegistries() {
+            try {
+                return (List<RegistryDataLoader.RegistryData<?>>) RegistryDataLoader.class.getField("WORLD_REGISTRIES").get(null); // 26.3+
+            } catch (NoSuchFieldException | IllegalAccessException ignored) {
+            }
+            // 26.1.x: the world registries are split into worldgen + dimension + synchronized
+            List<RegistryDataLoader.RegistryData<?>> registries = new ArrayList<>();
+            registries.addAll(RegistryDataLoader.DIMENSION_REGISTRIES);
+            registries.addAll(RegistryDataLoader.SYNCHRONIZED_REGISTRIES);
+            try {
+                registries.addAll((Collection<RegistryDataLoader.RegistryData<?>>) RegistryDataLoader.class.getField("WORLDGEN_REGISTRIES").get(null));
+            } catch (NoSuchFieldException | IllegalAccessException e) {
+                throw new IllegalStateException("Unable to resolve the world registries", e);
+            }
+            return registries;
+        }
+
         public static CompletableFuture<RegistryAccess> load() {
             // Simplified from {@link net.minecraft.server.WorldLoader#load()}
             CloseableResourceManager closeableResourceManager = new MultiPackResourceManager(
                 PackType.SERVER_DATA,
-                List.of(ServerPacksSource.createVanillaPackSource().fullResources())
+                vanillaServerPacks()
             );
             LayeredRegistryAccess<RegistryLayer> baseLayeredRegistry = RegistryLayer.createRegistryAccess();
             List<Registry.PendingTags<?>> pendingTags = TagLoader.loadTagsForExistingRegistries(
                 closeableResourceManager, baseLayeredRegistry.getLayer(RegistryLayer.STATIC)
             );
             List<HolderLookup.RegistryLookup<?>> worldGenRegistryLookupList = TagLoader.buildUpdatedLookups(
-                baseLayeredRegistry.getAccessForLoading(RegistryLayer.WORLD),
+                baseLayeredRegistry.getAccessForLoading(WORLD_LAYER),
                 pendingTags
             );
             LayeredRegistryAccess<RegistryLayer> layeredRegistryAccess = baseLayeredRegistry.replaceFrom(
-                RegistryLayer.WORLD,
+                WORLD_LAYER,
                 RegistryDataLoader.load(
                     closeableResourceManager,
                     worldGenRegistryLookupList,
-                    RegistryDataLoader.WORLD_REGISTRIES,
+                    worldRegistries(),
                     ForkJoinPool.commonPool()
                 ).join()
             );
