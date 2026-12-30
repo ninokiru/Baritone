@@ -38,7 +38,16 @@ jobs:
         cd ..
 
     - name: Build with Gradle
-      run: ./gradlew build -Pmod_version="$(git describe --always --tags --first-parent | cut -c2-)"
+      run: |
+        ./gradlew build -Pmod_version="$(git describe --always --tags --first-parent | cut -c2-)" --stacktrace --console=plain 2>&1 | tee gradle-build.log
+        exit ${PIPESTATUS[0]}
+
+    - name: Upload Gradle build log on failure
+      if: failure()
+      uses: actions/upload-artifact@v7
+      with:
+        name: gradle-build-log
+        path: gradle-build.log
 
     - name: Archive Artifacts
       uses: actions/upload-artifact@v7
