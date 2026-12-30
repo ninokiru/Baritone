@@ -21,9 +21,13 @@ import baritone.Baritone;
 import baritone.api.pathing.calc.IPath;
 import baritone.api.pathing.goals.Goal;
 import baritone.api.pathing.goals.GoalBlock;
+import baritone.api.pathing.goals.GoalNear;
+import baritone.api.pathing.goals.GoalTwoBlocks;
 import baritone.api.pathing.goals.GoalXZ;
+import baritone.api.pathing.goals.GoalYLevel;
 import baritone.api.utils.BetterBlockPos;
 import baritone.pathing.movement.CalculationContext;
+import net.minecraft.core.BlockPos;
 import baritone.pathing.movement.RustBridge;
 
 import java.util.Optional;
@@ -45,10 +49,21 @@ import java.util.Optional;
 public final class RustPathFinder extends AbstractNodeCostSearch {
 
     private final CalculationContext context;
+    private final int goalX;
+    private final int goalY;
+    private final int goalZ;
+    private final int goalType;
+    private final int goalRadius;
 
-    private RustPathFinder(BetterBlockPos realStart, int startX, int startY, int startZ, Goal goal, CalculationContext context) {
+    private RustPathFinder(BetterBlockPos realStart, int startX, int startY, int startZ, Goal goal,
+                           int goalX, int goalY, int goalZ, int goalType, int goalRadius, CalculationContext context) {
         super(realStart, startX, startY, startZ, goal, context);
         this.context = context;
+        this.goalX = goalX;
+        this.goalY = goalY;
+        this.goalZ = goalZ;
+        this.goalType = goalType;
+        this.goalRadius = goalRadius;
     }
 
     /**
@@ -63,50 +78,73 @@ public final class RustPathFinder extends AbstractNodeCostSearch {
             // segment splicing keeps the Java engine so backtrack favoring stays consistent
             return null;
         }
-        boolean supportedGoal = goal instanceof GoalBlock || goal instanceof GoalXZ;
-        if (!supportedGoal) {
-            return null;
-        }
         if (!RustBridge.isAvailable()) {
             return null;
         }
-        int goalType = goal instanceof GoalXZ ? 1 : 0;
-        int goalX = goalX(goal, goalType);
-        int goalY = goalY(goal, goalType);
-        int goalZ = goalZ(goal, goalType);
+        // goal type ids must match Rust GoalType: 0 Block, 1 XZ, 2 YLevel, 3 Near, 4 TwoBlocks
+        int goalType;
+        int goalX;
+        int goalY;
+        int goalZ;
+        int goalRadius = 0;
+        if (goal instanceof GoalXZ) {
+            goalType = 1;
+            goalX = ((GoalXZ) goal).getX();
+            goalY = 0;
+            goalZ = ((GoalXZ) goal).getZ();
+        } else if (goal instanceof GoalYLevel) {
+            goalType = 2;
+            goalX = startX;
+            goalY = ((GoalYLevel) goal).level;
+            goalZ = startZ;
+        } else if (goal instanceof GoalNear) {
+            goalType = 3;
+            BlockPos pos = ((GoalNear) goal).getGoalPos();
+            goalX = pos.getX();
+            goalY = pos.getY();
+            goalZ = pos.getZ();
+            goalRadius = nearRadius((GoalNear) goal);
+        } else if (goal instanceof GoalTwoBlocks) {
+            goalType = 4;
+            BlockPos pos = ((GoalTwoBlocks) goal).getGoalPos();
+            goalX = pos.getX();
+            goalY = pos.getY();
+            goalZ = pos.getZ();
+        } else if (goal instanceof GoalBlock) {
+            goalType = 0;
+            goalX = ((GoalBlock) goal).x;
+            goalY = ((GoalBlock) goal).y;
+            goalZ = ((GoalBlock) goal).z;
+        } else {
+            return null; // unsupported goal type: Java engine
+        }
         double distSq = distSq(startX, startY, startZ, goalX, goalY, goalZ, goalType);
         if (distSq < Baritone.settings().rustPathfinderMinDistance.value * (double) Baritone.settings().rustPathfinderMinDistance.value) {
             return null;
         }
-        return new RustPathFinder(realStart, startX, startY, startZ, goal, context);
+        return new RustPathFinder(realStart, startX, startY, startZ, goal, goalX, goalY, goalZ, goalType, goalRadius, context);
     }
 
-    private static int goalX(Goal goal, int goalType) {
-        if (goal instanceof GoalXZ) {
-            return ((GoalXZ) goal).getX();
+    /**
+     * GoalNear keeps its range in a private field ({@code rangeSq}); there is no public accessor.
+     */
+    private static int nearRadius(GoalNear goal) {
+        try {
+            java.lang.reflect.Field field = GoalNear.class.getDeclaredField("rangeSq");
+            field.setAccessible(true);
+            int rangeSq = field.getInt(goal);
+            return Math.max(1, (int) Math.ceil(Math.sqrt(rangeSq)));
+        } catch (ReflectiveOperationException e) {
+            return 8; // sane fallback
         }
-        return ((GoalBlock) goal).x;
-    }
-
-    private static int goalY(Goal goal, int goalType) {
-        if (goal instanceof GoalBlock) {
-            return ((GoalBlock) goal).y;
-        }
-        return 0; // XZ: y irrelevant to the engine's heuristic
-    }
-
-    private static int goalZ(Goal goal, int goalType) {
-        if (goal instanceof GoalXZ) {
-            return ((GoalXZ) goal).getZ();
-        }
-        return ((GoalBlock) goal).z;
     }
 
     private static double distSq(int x, int y, int z, int gx, int gy, int gz, int goalType) {
         int dx = x - gx;
         int dz = z - gz;
-        if (goalType == 1) {
-            return (double) dx * dx + (double) dz * dz;
+        if (goalType == 1 || goalType == 2) {
+            // XZ goals measure horizontal distance; YLevel goals measure vertical distance
+            return goalType == 1 ? (double) dx * dx + (double) dz * dz : (double) (y - gy) * (y - gy);
         }
         int dy = y - gy;
         return (double) dx * dx + (double) dy * dy + (double) dz * dz;
@@ -114,10 +152,9 @@ public final class RustPathFinder extends AbstractNodeCostSearch {
 
     @Override
     protected Optional<IPath> calculate0(long primaryTimeout, long failureTimeout) {
-        int goalType = goal instanceof GoalXZ ? 1 : 0;
-        int gx = goalX(goal, goalType);
-        int gy = goalY(goal, goalType);
-        int gz = goalZ(goal, goalType);
+        int gx = goalX;
+        int gy = goalY;
+        int gz = goalZ;
 
         int radius = Baritone.settings().rustSnapshotRadius.value;
         int yWindow = 80;
@@ -146,7 +183,7 @@ public final class RustPathFinder extends AbstractNodeCostSearch {
         long snapshotMs = System.currentTimeMillis() - startMs;
 
         long budget = Math.max(1, Math.min(primaryTimeout, failureTimeout) - snapshotMs);
-        RustBridge.Result result = RustBridge.findPath(snapshot, context, startX, startY, startZ, gx, gy, gz, goalType, budget);
+        RustBridge.Result result = RustBridge.findPath(snapshot, context, startX, startY, startZ, gx, gy, gz, goalType, goalRadius, budget);
         if (result == null || result.positions.length < 2) {
             logDebug("Rust pathfinder returned no usable path (" + (System.currentTimeMillis() - startMs) + "ms)");
             return Optional.empty();

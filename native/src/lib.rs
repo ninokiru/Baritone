@@ -16,7 +16,7 @@ use crate::moves::MoveParams;
 use crate::world::World;
 
 /// Layout must match Java's `RustBridge.PARAM_LAYOUT`:
-/// six f64 first, then nineteen i32 (natural C alignment, no internal padding).
+/// six f64 first, then twenty-four i32 (natural C alignment, no internal padding).
 ///
 /// Return codes: number of positions written (>= 1, start inclusive), 0 when no
 /// path was found, -1 when the output buffer is too small (required capacity is
@@ -50,6 +50,11 @@ pub struct BtParams {
     pub assume_walk_on_lava: i32,
     pub max_fall: i32,
     pub lava_radius: i32,
+    pub allow_diagonal_ascend: i32,
+    pub allow_diagonal_descend: i32,
+    pub allow_parkour: i32,
+    pub allow_parkour_ascend: i32,
+    pub goal_radius: i32,
 }
 
 /// Returns the number of positions written (>= 1, including the start position),
@@ -95,11 +100,14 @@ pub extern "C" fn baritone_find_path(
                 0 => GoalType::Block,
                 1 => GoalType::XZ,
                 2 => GoalType::YLevel,
+                3 => GoalType::Near,
+                4 => GoalType::TwoBlocks,
                 _ => return -2,
             },
             x: params.goal_x,
             y: params.goal_y,
             z: params.goal_z,
+            radius: params.goal_radius,
             cost_heuristic: params.cost_heuristic,
         };
 
@@ -114,6 +122,10 @@ pub extern "C" fn baritone_find_path(
             place_cost: params.place_cost,
             break_additional: params.break_additional,
             jump_penalty: params.jump_penalty,
+            allow_diagonal_ascend: params.allow_diagonal_ascend != 0,
+            allow_diagonal_descend: params.allow_diagonal_descend != 0,
+            allow_parkour: params.allow_parkour != 0,
+            allow_parkour_ascend: params.allow_parkour_ascend != 0,
         };
 
         let result = find_path(
@@ -237,6 +249,11 @@ mod tests {
             assume_walk_on_lava: 0,
             max_fall: 11,
             lava_radius: 1,
+            allow_diagonal_ascend: 1,
+            allow_diagonal_descend: 1,
+            allow_parkour: 1,
+            allow_parkour_ascend: 1,
+            goal_radius: 0,
         }
     }
 
@@ -249,7 +266,7 @@ mod tests {
         let res = find_path(
             &world,
             start,
-            &Goal { kind: GoalType::Block, x: goal[0], y: goal[1], z: goal[2], cost_heuristic: 3.563 },
+            &Goal { kind: GoalType::Block, x: goal[0], y: goal[1], z: goal[2], radius: 0, cost_heuristic: 3.563 },
             &MoveParams {
                 allow_place: true,
                 allow_break: true,
@@ -261,6 +278,10 @@ mod tests {
                 place_cost: 20.0,
                 break_additional: 2.0,
                 jump_penalty: 2.0,
+                allow_diagonal_ascend: true,
+                allow_diagonal_descend: true,
+                allow_parkour: true,
+                allow_parkour_ascend: true,
             },
             5000.0,
         );
@@ -295,7 +316,7 @@ mod tests {
         let res = find_path(
             &world,
             start,
-            &Goal { kind: GoalType::XZ, x: goal[0], y: 0, z: goal[2], cost_heuristic: 3.563 },
+            &Goal { kind: GoalType::XZ, x: goal[0], y: 0, z: goal[2], radius: 0, cost_heuristic: 3.563 },
             &MoveParams {
                 allow_place: true,
                 allow_break: true,
@@ -307,6 +328,10 @@ mod tests {
                 place_cost: 20.0,
                 break_additional: 2.0,
                 jump_penalty: 2.0,
+                allow_diagonal_ascend: true,
+                allow_diagonal_descend: true,
+                allow_parkour: true,
+                allow_parkour_ascend: true,
             },
             5000.0,
         );
@@ -335,7 +360,7 @@ mod tests {
         let res = find_path(
             &world,
             start,
-            &Goal { kind: GoalType::XZ, x: goal[0], y: 0, z: goal[2], cost_heuristic: 3.563 },
+            &Goal { kind: GoalType::XZ, x: goal[0], y: 0, z: goal[2], radius: 0, cost_heuristic: 3.563 },
             &MoveParams {
                 allow_place: true,
                 allow_break: true,
@@ -347,6 +372,10 @@ mod tests {
                 place_cost: 20.0,
                 break_additional: 2.0,
                 jump_penalty: 2.0,
+                allow_diagonal_ascend: true,
+                allow_diagonal_descend: true,
+                allow_parkour: true,
+                allow_parkour_ascend: true,
             },
             5000.0,
         );
@@ -364,7 +393,7 @@ mod tests {
         let res = find_path(
             &world,
             [8, FLOOR_Y + 1, 8],
-            &Goal { kind: GoalType::Block, x: 999, y: FLOOR_Y + 1, z: 999, cost_heuristic: 3.563 },
+            &Goal { kind: GoalType::Block, x: 999, y: FLOOR_Y + 1, z: 999, radius: 0, cost_heuristic: 3.563 },
             &MoveParams {
                 allow_place: true,
                 allow_break: true,
@@ -376,6 +405,10 @@ mod tests {
                 place_cost: 20.0,
                 break_additional: 2.0,
                 jump_penalty: 2.0,
+                allow_diagonal_ascend: true,
+                allow_diagonal_descend: true,
+                allow_parkour: true,
+                allow_parkour_ascend: true,
             },
             1000.0,
         );

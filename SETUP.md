@@ -1,6 +1,6 @@
 # Installation
 
-The easiest way to install Baritone is to install it as Forge/Neoforge/Fabric mod, but if you know how you can also use it with a custom `version.json`.
+The easiest way to install Baritone is to install it as a Fabric mod. This fork targets Minecraft **26.1.2**.
 
 Once Baritone is installed, look [here](USAGE.md) for instructions on how to use it.
 
@@ -59,11 +59,11 @@ By default Baritone builds against Minecraft `26.3` (see `gradle.properties`). T
 
 On Mac OSX and Linux, use `./gradlew` instead of `gradlew`.
 
-The recommended Java versions by Minecraft version are
+The recommended Java version is
 
-| Minecraft version             | Java version  |
-|-------------------------------|---------------|
-| 1.20.5 - 1.21.8               | 21            |
+| Minecraft version | Java version |
+|-------------------|--------------|
+| 26.1.2            | 25           |
 
 Download java: <https://adoptium.net/>
 

@@ -58,6 +58,19 @@ processResources {
     }
 }
 
+// Bundle the native Rust pathfinder library inside the mod jar (built by the CI
+// step or locally via `cargo build --release` in /native). If it isn't present,
+// the jar simply ships without it and the engine stays disabled.
+def rustNativeLib = file("${rootProject.projectDir}/native/target/release/libbaritone_pathfinder.so")
+def rustNativesDir = layout.buildDirectory.dir('rust-natives')
+tasks.register('copyRustNatives', Copy) {
+    onlyIf { rustNativeLib.exists() }
+    from(rustNativeLib)
+    into rustNativesDir.map { it.dir('assets/baritone/natives/linux-amd64') }
+}
+sourceSets.main.resources.srcDir(rustNativesDir)
+processResources.dependsOn('copyRustNatives')
+
 shadowJar {
     configurations = [project.configurations.shadowCommon]
     archiveClassifier.set "dev-shadow"

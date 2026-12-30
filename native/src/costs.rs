@@ -10,6 +10,10 @@ pub const SPRINT_MULTIPLIER: f64 = SPRINT_ONE_BLOCK_COST / WALK_ONE_BLOCK_COST;
 pub const WALK_OFF_BLOCK_COST: f64 = WALK_ONE_BLOCK_COST * 0.8;
 pub const CENTER_AFTER_FALL_COST: f64 = WALK_ONE_BLOCK_COST - WALK_OFF_BLOCK_COST;
 pub const SNEAK_ONE_BLOCK_COST: f64 = 20.0 / 1.3;
+/// Mirrors `ActionCosts.LADDER_UP_ONE_COST = 20 / 2.35`
+pub const LADDER_UP_ONE_COST: f64 = 20.0 / 2.35;
+/// Mirrors `ActionCosts.LADDER_DOWN_ONE_COST = 20 / 3.0`
+pub const LADDER_DOWN_ONE_COST: f64 = 20.0 / 3.0;
 /// Mirrors `COST_INF = 1000000` (kept well below f64 overflow territory)
 pub const COST_INF: f64 = 1_000_000.0;
 

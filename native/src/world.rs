@@ -2,13 +2,17 @@
 //!
 //! The Java side builds a `u8` snapshot with one byte per block:
 //!   - low 2 bits: cell class (AIR / SOLID / WATER / DANGER)
-//!   - high 6 bits: block break duration in ticks (0 = unbreakable), only meaningful for SOLID
+//!   - bit 2: climbable flag (ladder / vine columns)
+//!   - high 5 bits: block break duration in ticks (0 = unbreakable), only meaningful for SOLID
 //!
 //! Indexing: `((x - min_x) * size_y + (y - min_y)) * size_z + (z - min_z)` — z fastest,
 //! then y, then x, so that column scans (y) walk backwards by `size_z` and horizontal
 //! neighbor scans stay within a chunk-sized stride.
 
 pub const CLASS_MASK: u8 = 0b0000_0011;
+/// Set on passable climbable cells (ladders, vines): entering the column lets the
+/// bot climb up or down one block per move.
+pub const CLIMB_FLAG: u8 = 0b0000_0100;
 
 pub const AIR: u8 = 0;
 pub const SOLID: u8 = 1;
@@ -68,7 +72,13 @@ impl<'a> World<'a> {
     /// Break duration in ticks for a SOLID cell; 0 = unbreakable.
     #[inline]
     pub fn break_ticks(&self, x: i32, y: i32, z: i32) -> u8 {
-        self.get_or_wall(x, y, z) >> 2
+        (self.get_or_wall(x, y, z) >> 3) & 0x1F
+    }
+
+    /// Is this cell a climbable column block (ladder / vine)?
+    #[inline]
+    pub fn climbable(&self, x: i32, y: i32, z: i32) -> bool {
+        self.get_or_wall(x, y, z) & CLIMB_FLAG != 0
     }
 
     /// Walk-through (head/feet level): air or water. Mirrors MovementHelper.canWalkThrough

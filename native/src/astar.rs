@@ -5,7 +5,7 @@
 use std::collections::HashMap;
 
 use crate::costs::*;
-use crate::moves::{ascend, descend, diagonal, pillar, traverse, MoveParams};
+use crate::moves::{ascend, climb_down, climb_up, descend, diagonal, parkour, pillar, traverse, MoveParams};
 use crate::world::World;
 
 const MIN_IMPROVEMENT: f64 = 0.01;
@@ -117,6 +117,8 @@ pub enum GoalType {
     Block = 0,
     XZ = 1,
     YLevel = 2,
+    Near = 3,
+    TwoBlocks = 4,
 }
 
 pub struct Goal {
@@ -124,19 +126,30 @@ pub struct Goal {
     pub x: i32,
     pub y: i32,
     pub z: i32,
+    pub radius: i32,
     pub cost_heuristic: f64,
 }
 
 impl Goal {
     fn heuristic(&self, x: i32, y: i32, z: i32) -> f64 {
         match self.kind {
-            GoalType::Block => {
+            GoalType::Block | GoalType::Near => {
                 goal_block_heuristic(x - self.x, y - self.y, z - self.z, self.cost_heuristic)
             }
             GoalType::XZ => {
                 goal_xz_heuristic((x - self.x) as f64, (z - self.z) as f64, self.cost_heuristic)
             }
             GoalType::YLevel => goal_y_heuristic(y - self.y),
+            GoalType::TwoBlocks => {
+                // stand in either of the two blocks (feet at y or y-1)
+                let y_diff = y - self.y;
+                goal_block_heuristic(
+                    x - self.x,
+                    if y_diff < 0 { y_diff + 1 } else { y_diff },
+                    z - self.z,
+                    self.cost_heuristic,
+                )
+            }
         }
     }
 
@@ -145,6 +158,13 @@ impl Goal {
             GoalType::Block => x == self.x && y == self.y && z == self.z,
             GoalType::XZ => x == self.x && z == self.z,
             GoalType::YLevel => y == self.y,
+            GoalType::Near => {
+                let dx = x - self.x;
+                let dy = y - self.y;
+                let dz = z - self.z;
+                dx * dx + dy * dy + dz * dz <= self.radius * self.radius
+            }
+            GoalType::TwoBlocks => x == self.x && (y == self.y || y == self.y - 1) && z == self.z,
         }
     }
 }
@@ -230,45 +250,36 @@ pub fn find_path(
         }
 
         // generate neighbors: the movement set mirrored from Moves
-        // kind: 0=traverse, 1=ascend, 2=descend, 3=diagonal, 4=pillar
-        let offsets: [(i32, i32, u8); 17] = [
+        // kind: 0=traverse, 1=ascend, 2=descend, 3=diagonal, 4=pillar, 5=climb up, 6=climb down, 7=parkour
+        let offsets: [(i32, i32, u8); 23] = [
             (1, 0, 0), (-1, 0, 0), (0, 1, 0), (0, -1, 0),
             (1, 1, 3), (1, -1, 3), (-1, 1, 3), (-1, -1, 3),
             (1, 0, 1), (-1, 0, 1), (0, 1, 1), (0, -1, 1),
             (1, 0, 2), (-1, 0, 2), (0, 1, 2), (0, -1, 2),
-            (0, 0, 4),
+            (0, 0, 4), (0, 0, 5), (0, 0, 6),
+            (1, 0, 7), (-1, 0, 7), (0, 1, 7), (0, -1, 7),
         ];
         for &(dx, dz, kind) in &offsets {
-            let cost = match kind {
+            let res = match kind {
                 0 => traverse(world, cx, cy, cz, dx, dz, params),
                 1 => ascend(world, cx, cy, cz, dx, dz, params),
                 2 => descend(world, cx, cy, cz, dx, dz, params),
                 3 => diagonal(world, cx, cy, cz, dx, dz, params),
                 4 => pillar(world, cx, cy, cz, params),
-                _ => COST_INF,
-            };
-            if cost >= COST_INF {
-                continue;
-            }
-            let (nx, ny, nz) = match kind {
-                0 | 3 => (cx + dx, cy, cz + dz),
-                1 => (cx + dx, cy + 1, cz + dz),
-                2 => {
-                    // descend returned a real cost, so the fall is valid; clamp anyway
-                    let depth = fall_depth(world, cx, cy, cz, dx, dz, params);
-                    if depth <= 0 || depth > params.max_fall {
-                        continue;
-                    }
-                    (cx + dx, cy - depth, cz + dz)
-                }
-                4 => (cx, cy + 1, cz),
+                5 => climb_up(world, cx, cy, cz, params),
+                6 => climb_down(world, cx, cy, cz, params),
+                7 => parkour(world, cx, cy, cz, dx, dz, params),
                 _ => continue,
             };
+            if res.cost >= COST_INF {
+                continue;
+            }
+            let (nx, ny, nz) = (res.x, res.y, res.z);
             if !world.contains(nx, ny, nz) {
                 continue;
             }
             let h = hash(nx, ny, nz);
-            let tentative = nodes[current as usize].g + cost;
+            let tentative = nodes[current as usize].g + res.cost;
             match by_pos.get(&h).copied() {
                 Some(idx) => {
                     if nodes[idx as usize].g - tentative > MIN_IMPROVEMENT {
@@ -331,40 +342,4 @@ pub fn find_path(
             SearchResult { positions: Some(positions), costs, nodes_expanded }
         }
     }
-}
-
-/// Re-run the fall logic to find the landing y for a descend move (used when the
-/// neighbor node's y must be materialized). Returns the number of blocks fallen,
-/// or i32::MAX when the column is invalid (caller skips the move).
-fn fall_depth(world: &World, x: i32, y: i32, z: i32, dx: i32, dz: i32, p: &MoveParams) -> i32 {
-    let nx = x + dx;
-    let nz = z + dz;
-    let mut k: i32 = 1;
-    while k <= p.max_fall {
-        let cell = world.get_or_wall(nx, y - k, nz);
-        match cell & crate::world::CLASS_MASK {
-            crate::world::AIR => {
-                let below = world.get_or_wall(nx, y - k - 1, nz);
-                if below & crate::world::CLASS_MASK == crate::world::SOLID {
-                    return k;
-                }
-                if below & crate::world::CLASS_MASK == crate::world::WATER {
-                    // descend() only accepts water landing supported by solid below,
-                    // which the recursion covers on the next iteration; keep falling
-                    k += 1;
-                    continue;
-                }
-                k += 1;
-            }
-            crate::world::WATER => {
-                let below = world.get_or_wall(nx, y - k - 1, nz);
-                if below & crate::world::CLASS_MASK == crate::world::SOLID {
-                    return k;
-                }
-                return i32::MAX;
-            }
-            _ => return i32::MAX,
-        }
-    }
-    i32::MAX
 }

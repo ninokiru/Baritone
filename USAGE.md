@@ -105,3 +105,25 @@ So you'll need to use the `#` prefix or edit `baritone/settings.txt` in your Min
 
 These are custom commands that they added; those aren't from Baritone.
 The equivalent you're looking for is `goto x z`.
+
+# New settings in this fork
+
+All of these work with `#set <name> <value>` and persist in `baritone/settings.txt`.
+
+## Lava avoidance
+
+- `lavaProximityPenalty` (default `30`) — soft cost for moving next to visible lava. Higher = keeps more distance, `0` disables.
+- `lavaProximityRadius` (default `1`) — how many blocks away from the destination to scan for lava.
+
+## Human-like mining
+
+- `minePreferExposedOres` (default `true`) — prefer ores visible from a cave/tunnel over buried ones.
+- `mineExposedOrePenalty` (default `50`) — cost per hidden face of an ore candidate.
+- `humanBreakPacing` (default `3`) — max extra randomized ticks between mined blocks while `#mine` is active.
+
+## Native Rust pathfinder (experimental)
+
+- `useRustPathfinder` (default `false`) — run supported long-distance goals (`goto`, `#mine` position goals) in the native Rust engine over a packed world snapshot. Every move is still re-validated by the Java executor; any failure falls back to the Java A* engine automatically.
+- `rustPathfinderLibPath` (default empty) — manual path to `libbaritone_pathfinder.so` / `baritone_pathfinder.dll`. Leave empty to auto-load the copy bundled in the mod jar (Linux x64).
+- `rustPathfinderMinDistance` (default `128`) — minimum goal distance before the Rust engine is considered.
+- `rustSnapshotRadius` (default `128`) — half-size of the world snapshot region around the start.

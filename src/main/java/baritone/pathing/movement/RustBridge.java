@@ -50,7 +50,8 @@ import org.slf4j.LoggerFactory;
  *
  * The snapshot is one byte per block:
  *  - low 2 bits: {@link #CLASS_AIR} / {@link #CLASS_SOLID} / {@link #CLASS_WATER} / {@link #CLASS_DANGER}
- *  - high 6 bits: block break duration in ticks (0 = unbreakable), only meaningful for SOLID
+ *  - bit 2: climbable flag (ladder / vine columns)
+ *  - high 5 bits: block break duration in ticks (0 = unbreakable), only meaningful for SOLID
  *
  * Everything about the engine is conservative: unsupported goals, missing native
  * library, oversized regions and assembly failures all fall back to the Java A* engine.
@@ -61,6 +62,7 @@ public final class RustBridge {
     public static final int CLASS_SOLID = 1;
     public static final int CLASS_WATER = 2;
     public static final int CLASS_DANGER = 3;
+    private static final int CLIMB_FLAG = 0b100;
 
     private static final Linker LINKER = Linker.nativeLinker();
 
@@ -92,7 +94,12 @@ public final class RustBridge {
             ValueLayout.JAVA_INT.withName("can_sprint"),
             ValueLayout.JAVA_INT.withName("assume_walk_on_lava"),
             ValueLayout.JAVA_INT.withName("max_fall"),
-            ValueLayout.JAVA_INT.withName("lava_radius")
+            ValueLayout.JAVA_INT.withName("lava_radius"),
+            ValueLayout.JAVA_INT.withName("allow_diagonal_ascend"),
+            ValueLayout.JAVA_INT.withName("allow_diagonal_descend"),
+            ValueLayout.JAVA_INT.withName("allow_parkour"),
+            ValueLayout.JAVA_INT.withName("allow_parkour_ascend"),
+            ValueLayout.JAVA_INT.withName("goal_radius")
     );
 
     private static final Logger LOGGER = LoggerFactory.getLogger("Baritone");
@@ -105,15 +112,33 @@ public final class RustBridge {
     public static synchronized boolean isAvailable() {
         if (!loadAttempted) {
             loadAttempted = true;
-            tryLoad(Baritone.settings().rustPathfinderLibPath.value);
+            String configured = Baritone.settings().rustPathfinderLibPath.value;
+            if (configured != null && !configured.isEmpty()) {
+                tryLoadFromDisk(configured);
+            }
+            if (findPathHandle == null) {
+                tryLoadEmbedded();
+            }
         }
         return findPathHandle != null;
     }
 
-    private static void tryLoad(String libPath) {
-        if (libPath == null || libPath.isEmpty()) {
-            return; // disabled: no native library configured
-        }
+    private static void bindLoadedLibrary() {
+        findPathHandle = LINKER.downcallHandle(
+                SymbolLookup.loaderLookup().find("baritone_find_path").orElseThrow(),
+                FunctionDescriptor.of(
+                        ValueLayout.JAVA_INT,
+                        ValueLayout.ADDRESS, // world
+                        ValueLayout.ADDRESS, // params
+                        ValueLayout.ADDRESS, // out positions
+                        ValueLayout.JAVA_INT, // capacity
+                        ValueLayout.ADDRESS, // out cost
+                        ValueLayout.ADDRESS  // out costs
+                )
+        );
+    }
+
+    private static void tryLoadFromDisk(String libPath) {
         try {
             Path path = Path.of(libPath);
             if (!Files.exists(path)) {
@@ -121,21 +146,37 @@ public final class RustBridge {
                 return;
             }
             System.load(path.toAbsolutePath().toString());
-            findPathHandle = LINKER.downcallHandle(
-                    SymbolLookup.loaderLookup().find("baritone_find_path").orElseThrow(),
-                    FunctionDescriptor.of(
-                            ValueLayout.JAVA_INT,
-                            ValueLayout.ADDRESS, // world
-                            ValueLayout.ADDRESS, // params
-                            ValueLayout.ADDRESS, // out positions
-                            ValueLayout.JAVA_INT, // capacity
-                            ValueLayout.ADDRESS, // out cost
-                            ValueLayout.ADDRESS  // out costs
-                    )
-            );
+            bindLoadedLibrary();
             LOGGER.info("Rust pathfinder engine loaded from {}", libPath);
         } catch (Throwable t) {
-            LOGGER.warn("Failed to load the Rust pathfinder engine", t);
+            LOGGER.warn("Failed to load the Rust pathfinder engine from {}", libPath, t);
+            findPathHandle = null;
+        }
+    }
+
+    /**
+     * Loads the native library bundled inside the mod jar (built by CI and copied into
+     * {@code assets/baritone/natives/<os>-<arch>/} by the fabric build). Currently only a
+     * Linux amd64 build is produced by CI; on other platforms the engine stays disabled
+     * unless a library path is configured manually.
+     */
+    private static void tryLoadEmbedded() {
+        try {
+            String resourceName = "/assets/baritone/natives/linux-amd64/libbaritone_pathfinder.so";
+            try (java.io.InputStream in = RustBridge.class.getResourceAsStream(resourceName)) {
+                if (in == null) {
+                    LOGGER.debug("No embedded Rust pathfinder library found for this platform");
+                    return;
+                }
+                Path temp = Files.createTempFile("baritone-pathfinder", ".so");
+                temp.toFile().deleteOnExit();
+                Files.copy(in, temp, java.nio.file.StandardCopyOption.REPLACE_EXISTING);
+                System.load(temp.toAbsolutePath().toString());
+                bindLoadedLibrary();
+                LOGGER.info("Rust pathfinder engine loaded from bundled natives");
+            }
+        } catch (Throwable t) {
+            LOGGER.warn("Failed to load the bundled Rust pathfinder engine", t);
             findPathHandle = null;
         }
     }
@@ -206,13 +247,16 @@ public final class RustBridge {
         if (state.isAir()) {
             return CLASS_AIR;
         }
+        if (MovementHelper.isClimbable(block)) {
+            return (byte) (CLASS_AIR | CLIMB_FLAG); // ladders / vines: walk-through + climbable
+        }
         if (MovementHelper.canWalkThrough(bsi, x, y, z, state)) {
             return CLASS_AIR; // plants, snow layers, fluids, etc: walk-through
         }
         if (MovementHelper.canWalkOn(bsi, x, y, z, state)) {
             double str = toolSet.getStrVsBlock(state);
-            int ticks = str > 0 ? (int) Math.min(63, Math.ceil(1.0 / str)) : 0;
-            return (byte) (CLASS_SOLID | (ticks << 2));
+            int ticks = str > 0 ? (int) Math.min(31, Math.ceil(1.0 / str)) : 0;
+            return (byte) (CLASS_SOLID | (ticks << 3));
         }
         return CLASS_DANGER; // can't walk through, can't walk on: treat as hazardous wall
     }
@@ -222,7 +266,7 @@ public final class RustBridge {
      * bad return code) — callers must fall back to the Java engine.
      */
     public static Result findPath(Snapshot snapshot, CalculationContext ctx, int startX, int startY, int startZ,
-                                  int goalX, int goalY, int goalZ, int goalType, long timeoutMS) {
+                                  int goalX, int goalY, int goalZ, int goalType, int goalRadius, long timeoutMS) {
         MethodHandle handle = findPathHandle;
         if (handle == null) {
             return null;
@@ -258,6 +302,11 @@ public final class RustBridge {
             setInt(paramSeg, "assume_walk_on_lava", Baritone.settings().assumeWalkOnLava.value ? 1 : 0);
             setInt(paramSeg, "max_fall", Baritone.settings().maxFallHeightNoWater.value);
             setInt(paramSeg, "lava_radius", Baritone.settings().lavaProximityRadius.value);
+            setInt(paramSeg, "allow_diagonal_ascend", Baritone.settings().allowDiagonalAscend.value ? 1 : 0);
+            setInt(paramSeg, "allow_diagonal_descend", Baritone.settings().allowDiagonalDescend.value ? 1 : 0);
+            setInt(paramSeg, "allow_parkour", Baritone.settings().allowParkour.value ? 1 : 0);
+            setInt(paramSeg, "allow_parkour_ascend", Baritone.settings().allowParkourAscend.value ? 1 : 0);
+            setInt(paramSeg, "goal_radius", goalRadius);
 
             // generous reusable output: 1M positions (12 MB off-heap, confined to this call)
             int capacity = 1_000_000;
