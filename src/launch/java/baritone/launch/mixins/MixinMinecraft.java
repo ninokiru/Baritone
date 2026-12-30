@@ -166,14 +166,14 @@ public class MixinMinecraft {
     @Redirect(
             method = "tick",
             at = @At(
-                    value = "INVOKE",
-                    target = "Lnet/minecraft/client/gui/Gui;screen()Lnet/minecraft/client/gui/screens/Screen;"
+                    value = "FIELD",
+                    opcode = Opcodes.GETFIELD,
+                    target = "Lnet/minecraft/client/Minecraft;screen:Lnet/minecraft/client/gui/screens/Screen;"
             ),
             slice = @Slice(
                     from = @At(
-                            value = "FIELD",
-                            opcode = Opcodes.PUTFIELD,
-                            target = "net/minecraft/client/Minecraft.missTime:I"
+                            value = "INVOKE",
+                            target = "Lnet/minecraft/client/gui/Gui;clearCache()V"
                     ),
                     to = @At(
                             value = "CONSTANT",
@@ -181,12 +181,12 @@ public class MixinMinecraft {
                     )
             )
     )
-    private Screen passEvents(Gui gui) {
+    private Screen passEvents(Minecraft minecraft) {
         // allow user input is only the primary baritone
         if (BaritoneAPI.getProvider().getPrimaryBaritone().getPathingBehavior().isPathing() && player != null) {
             return null;
         }
-        return gui.screen();
+        return minecraft.screen;
     }
 
     // TODO

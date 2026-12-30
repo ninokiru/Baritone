@@ -139,8 +139,10 @@ pub fn ascend(world: &World, x: i32, y: i32, z: i32, dx: i32, dz: i32, p: &MoveP
     jump_one_block_cost() + p.jump_penalty + lava_penalty(world, nx, y + 1, nz, p)
 }
 
-/// Diagonal (x+dx, y, z+dz): like traverse but sqrt(2) longer, and denied when the
-/// move would "cut over" danger below (mirrors MovementDiagonal's cuttingOver checks).
+/// Diagonal (x+dx, y, z+dz), flat only. Mirrors the flat walk case of MovementDiagonal:
+/// the destination must be walk-through (no diagonal mining), the ground below must be
+/// solid, at least one of the two shared corner columns must be fully passable (the body
+/// clips a corner), and "edging" around a mined corner costs roughly two cardinal blocks.
 pub fn diagonal(world: &World, x: i32, y: i32, z: i32, dx: i32, dz: i32, p: &MoveParams) -> f64 {
     let nx = x + dx;
     let nz = z + dz;
@@ -153,20 +155,28 @@ pub fn diagonal(world: &World, x: i32, y: i32, z: i32, dx: i32, dz: i32, p: &Mov
     {
         return COST_INF;
     }
-    if !world.passable(nx, y + 1, nz) {
+    // destination: walk-through at feet and head (flat diagonals never mine), solid ground
+    if !world.passable(nx, y, nz) || !world.passable(nx, y + 1, nz) {
         return COST_INF;
     }
-    let base = traverse(world, x, y, z, dx, dz, p);
-    if base >= COST_INF {
+    if !world.walkable_ground(nx, y - 1, nz) {
         return COST_INF;
     }
-    // anything nonzero to break means edging around: slightly more than sqrt(2), no sprint
-    let breaking = world.get_or_wall(nx, y, nz) & CLASS_MASK == SOLID || world.get_or_wall(nx, y + 1, nz) & CLASS_MASK == SOLID;
-    if breaking {
-        base * (std::f64::consts::SQRT_2 - 0.001)
-    } else {
-        base * std::f64::consts::SQRT_2
+    // corner columns shared with the source: at least one must be fully passable
+    let a_clear = world.passable(x, y, nz) && world.passable(x, y + 1, nz);
+    let b_clear = world.passable(nx, y, z) && world.passable(nx, y + 1, z);
+    if !a_clear && !b_clear {
+        return COST_INF;
     }
+    let in_water = world.get_or_wall(nx, y, nz) & CLASS_MASK == WATER;
+    let mut wc = if in_water { WALK_ONE_IN_WATER_COST } else { WALK_ONE_BLOCK_COST };
+    if !a_clear || !b_clear {
+        // edge around the obstructed corner: roughly two cardinal blocks of walking
+        wc *= std::f64::consts::SQRT_2 - 0.001;
+    } else if p.can_sprint && !in_water {
+        wc *= SPRINT_MULTIPLIER;
+    }
+    wc * std::f64::consts::SQRT_2 + lava_penalty(world, nx, y, nz, p)
 }
 
 /// Walk off an edge and fall: (x+dx, y-k, z+dz), k >= 1. Mirrors MovementDescend/MovementFall.
@@ -219,6 +229,11 @@ pub fn descend(world: &World, x: i32, y: i32, z: i32, dx: i32, dz: i32, p: &Move
 /// Straight-up pillar: jump and place a block beneath. Mirrors MovementPillar (simplified).
 pub fn pillar(world: &World, x: i32, y: i32, z: i32, p: &MoveParams) -> f64 {
     if !p.allow_place {
+        return COST_INF;
+    }
+    // can't pillar out of water or from inside danger
+    let standing = world.get_or_wall(x, y, z) & CLASS_MASK;
+    if standing == WATER || standing == DANGER {
         return COST_INF;
     }
     // must currently stand on something solid
@@ -296,7 +311,27 @@ mod tests {
         set(&mut w, 20, 10, 10, SOLID | (10 << 2));
         let world = world_of(&w);
         let c = traverse(&world, 19, 9, 10, 1, 0, &params());
-        let expected = WALK_ONE_BLOCK_COST * SPRINT_MULTIPLIER + 10.0 + 2.0 + 10.0 + 2.0;
+        // breaking blocks means no sprint multiplier (mirrors Java: sprint only when h1==0 && h2==0)
+        let expected = WALK_ONE_BLOCK_COST + 10.0 + 2.0 + 10.0 + 2.0;
+        assert!((c - expected).abs() < 1e-9, "got {}", c);
+    }
+
+    #[test]
+    fn diagonal_blocked_by_both_corners() {
+        let mut w = flat_world();
+        // both shared corner columns are solid: no way to pass diagonally
+        set(&mut w, 15, 9, 10, SOLID | (5 << 2));
+        set(&mut w, 14, 9, 11, SOLID | (5 << 2));
+        let world = world_of(&w);
+        assert!(diagonal(&world, 15, 9, 11, -1, -1, &params()) >= COST_INF);
+    }
+
+    #[test]
+    fn diagonal_clear_runs_at_sqrt2() {
+        let w = flat_world();
+        let world = world_of(&w);
+        let c = diagonal(&world, 10, 9, 10, 1, 1, &params());
+        let expected = WALK_ONE_BLOCK_COST * SPRINT_MULTIPLIER * std::f64::consts::SQRT_2;
         assert!((c - expected).abs() < 1e-9, "got {}", c);
     }
 

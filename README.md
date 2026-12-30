@@ -96,7 +96,9 @@ This fork builds with GitHub Actions and adds, on top of upstream Baritone:
 - **Human-like mining**: exposed ores are preferred over buried ones (`minePreferExposedOres`, `mineExposedOrePenalty`) and consecutive block breaks have a randomized human-like rhythm (`humanBreakPacing`).
 - **Faster A\***: equal-cost tie-breaking expands deeper nodes first, significantly reducing nodes considered on plateaus.
 
-Build for Minecraft **26.1.2** with `./gradlew build -Pminecraft_version=26.1.2` (default is 26.3). The 26.1.2 build is **experimental** — its render layer still targets the 26.3 API, so CI marks it as an allowed failure while the port is in progress.
+This fork targets **Minecraft 26.1.2** — that is the default and only build target (`./gradlew build`). The mod declares `minecraft >=26.1`, so the same jar loads on 26.1.x releases.
+
+The experimental **Rust A\* engine** (see `native/`) is unit-tested on every CI run; its Linux native library is attached to releases. Enable it in-game with `#set useRustPathfinder true` and `#set rustPathfinderLibPath <path to libbaritone_pathfinder.so>`.
 
 ## Releases
 

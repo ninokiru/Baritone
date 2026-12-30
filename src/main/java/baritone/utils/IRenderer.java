@@ -20,19 +20,14 @@ package baritone.utils;
 import baritone.api.BaritoneAPI;
 import baritone.api.Settings;
 import baritone.utils.accessor.IEntityRenderManager;
-import baritone.utils.accessor.IRenderPipelines;
-import baritone.utils.accessor.IRenderType;
-import com.mojang.blaze3d.systems.RenderSystem;
 import com.mojang.blaze3d.vertex.BufferBuilder;
+import com.mojang.blaze3d.vertex.ByteBufferBuilder;
 import com.mojang.blaze3d.vertex.DefaultVertexFormat;
+import com.mojang.blaze3d.vertex.MeshData;
 import com.mojang.blaze3d.vertex.PoseStack;
-import com.mojang.renderpearl.api.pipeline.*;
+import com.mojang.blaze3d.vertex.VertexFormat;
 import net.minecraft.client.Minecraft;
-import net.minecraft.client.renderer.BindGroupLayouts;
-import net.minecraft.client.renderer.RenderPipelines;
-import net.minecraft.client.renderer.StagedVertexBuffer;
 import net.minecraft.client.renderer.blockentity.BeaconRenderer;
-import net.minecraft.client.renderer.rendertype.RenderSetup;
 import net.minecraft.client.renderer.rendertype.RenderType;
 import net.minecraft.client.renderer.rendertype.RenderTypes;
 import net.minecraft.client.renderer.texture.OverlayTexture;
@@ -42,76 +37,22 @@ import net.minecraft.world.phys.AABB;
 import net.minecraft.world.phys.Vec3;
 
 import java.awt.*;
-import java.util.Optional;
-import java.util.OptionalDouble;
-import java.util.function.BiFunction;
 
+/**
+ * Rendering helpers for Baritone's overlay (paths, selections, goals).
+ *
+ * Targets the Minecraft 26.1.x render API: immediate-mode {@link BufferBuilder}s
+ * are submitted straight to a vanilla {@link RenderType} via {@link RenderType#draw(MeshData)}.
+ *
+ * Note: the {@code ignoreDepth} variants of line rendering are no longer honored on this
+ * version — the vanilla {@code LINES_TRANSLUCENT} render type always depth-tests. Paths
+ * and goals may be partially hidden behind terrain; this is purely cosmetic.
+ */
 public interface IRenderer {
 
-    StagedVertexBuffer stagedVertexBuffer = new StagedVertexBuffer(() -> "Baritone Render", 256);
     IEntityRenderManager renderManager = (IEntityRenderManager) Minecraft.getInstance().getEntityRenderDispatcher();
     Settings settings = BaritoneAPI.getSettings();
-    RenderPipeline.Snippet BARITONE_LINES_SNIPPET = RenderPipeline.builder(((IRenderPipelines) new RenderPipelines()).getLinesSnippet())
-        .withColorTargetState(new ColorTargetState(new BlendFunction(
-            BlendFactor.SRC_ALPHA,
-            BlendFactor.ONE_MINUS_SRC_ALPHA,
-            BlendFactor.ONE,
-            BlendFactor.ZERO
-        )))
-        .withDepthStencilState(new DepthStencilState(CompareOp.LESS_THAN_OR_EQUAL, false))
-        .withCull(false)
-        .buildSnippet();
 
-    RenderPipeline.Snippet BARITONE_BEACON_BEAM_SNIPPET = RenderPipeline.builder(((IRenderPipelines) new RenderPipelines()).getMatricesFogSnippet())
-            .withVertexShader("core/rendertype_beacon_beam")
-            .withFragmentShader("core/rendertype_beacon_beam")
-            .withBindGroupLayout(BindGroupLayouts.SAMPLER0)
-            .withVertexBinding(0, DefaultVertexFormat.BLOCK)
-            .withPrimitiveTopology(PrimitiveTopology.QUADS)
-            .buildSnippet();
-
-    RenderPipeline BEACON_BEAM_OPAQUE = ((IRenderPipelines) new RenderPipelines()).baritone$registerPipeline(RenderPipeline.builder(BARITONE_BEACON_BEAM_SNIPPET)
-            .withLocation("pipeline/baritone_beacon_beam_opaque")
-            .withColorTargetState(new ColorTargetState(BlendFunction.TRANSLUCENT))
-            .withDepthStencilState(new DepthStencilState(CompareOp.ALWAYS_PASS, false))
-            .withCull(true)
-            .build());
-
-    RenderPipeline BEACON_BEAM_TRANSLUCENT = ((IRenderPipelines) new RenderPipelines()).baritone$registerPipeline(RenderPipeline.builder(BARITONE_BEACON_BEAM_SNIPPET)
-            .withLocation("pipeline/baritone_beacon_beam_translucent")
-            .withColorTargetState(new ColorTargetState(BlendFunction.TRANSLUCENT))
-            .withDepthStencilState(new DepthStencilState(CompareOp.ALWAYS_PASS, false))
-            .withCull(true)
-            .build());
-
-    RenderType linesWithDepthRenderType = ((IRenderType) RenderTypes.lines()).createRenderType(
-        "renderType/baritone_lines_with_depth",
-        RenderSetup.builder(RenderPipeline.builder(BARITONE_LINES_SNIPPET)
-            .withLocation("pipelines/baritone_lines_with_depth")
-            .withDepthStencilState(new DepthStencilState(CompareOp.LESS_THAN_OR_EQUAL, false))
-            .build())
-            .createRenderSetup()
-    );
-    RenderType linesNoDepthRenderType = ((IRenderType) RenderTypes.lines()).createRenderType(
-        "renderType/baritone_lines_no_depth",
-        RenderSetup.builder(RenderPipeline.builder(BARITONE_LINES_SNIPPET)
-                .withLocation("pipelines/baritone_lines_no_depth")
-                .withDepthStencilState(new DepthStencilState(CompareOp.ALWAYS_PASS, false))
-                .build())
-            .createRenderSetup()
-    );
-
-
-    BiFunction<Identifier, Boolean, RenderType> BEACON_BEAM = Util.memoize(
-            (identifier, boolean_) -> ((IRenderType) RenderTypes.beaconBeam(BeaconRenderer.BEAM_LOCATION, boolean_)).createRenderType(
-                    boolean_ ? "renderType/baritone_beacon_beam_translucent" : "renderType/baritone_beacon_beam_opaque",
-            RenderSetup.builder(boolean_ ? BEACON_BEAM_TRANSLUCENT : BEACON_BEAM_OPAQUE)
-                    .withTexture("Sampler0", identifier)
-                    .sortOnUpload()
-                    .createRenderSetup())
-    );
-
-    StagedVertexBuffer.Draw[] draw = {null};
     float[] color = new float[]{1.0F, 1.0F, 1.0F, 255.0F};
 
     static void glColor(Color color, float alpha) {
@@ -122,10 +63,13 @@ public interface IRenderer {
         IRenderer.color[3] = alpha;
     }
 
+    static BufferBuilder startBuffer(VertexFormat format, VertexFormat.Mode mode) {
+        return new BufferBuilder(new ByteBufferBuilder(256 * 1024), mode, format);
+    }
+
     static BufferBuilder startLines(Color color, float alpha) {
         glColor(color, alpha);
-        draw[0] = stagedVertexBuffer.appendDraw(DefaultVertexFormat.POSITION_COLOR_NORMAL_LINE_WIDTH, PrimitiveTopology.LINES);
-        return (BufferBuilder) stagedVertexBuffer.getVertexBuilder(draw[0]);
+        return startBuffer(DefaultVertexFormat.POSITION_COLOR_NORMAL, VertexFormat.Mode.LINES);
     }
 
     static BufferBuilder startLines(Color color) {
@@ -133,31 +77,20 @@ public interface IRenderer {
     }
 
     static void endLines(BufferBuilder bufferBuilder, boolean ignoredDepth) {
-        endBuffer(bufferBuilder, ignoredDepth ? linesNoDepthRenderType : linesWithDepthRenderType);
+        // see class javadoc: depth testing is always on for the vanilla lines render type
+        endBuffer(bufferBuilder, RenderTypes.LINES_TRANSLUCENT);
     }
 
     static BufferBuilder startBlockQuads() {
-        draw[0] = stagedVertexBuffer.appendDraw(DefaultVertexFormat.BLOCK, PrimitiveTopology.QUADS);
-        return (BufferBuilder) stagedVertexBuffer.getVertexBuilder(draw[0]);
+        return startBuffer(DefaultVertexFormat.BLOCK, VertexFormat.Mode.QUADS);
     }
 
     static void endBuffer(BufferBuilder bufferBuilder, RenderType renderType) {
-        stagedVertexBuffer.upload();
-        StagedVertexBuffer.ExecuteInfo info = stagedVertexBuffer.getExecuteInfo(draw[0]);
-        if (info != null) {
-            var preparedRenderType = renderType.prepare();
-            var renderTarget = Minecraft.getInstance().gameRenderer.mainRenderTarget();
-            try (var renderPass = RenderSystem.getDevice().createCommandEncoder().createRenderPass(
-                () -> "Baritone Render Pass",
-                renderTarget.getColorTextureView(),
-                Optional.empty(),
-                renderTarget.getDepthTextureView(),
-                OptionalDouble.empty())
-            ) {
-                preparedRenderType.drawFromBuffer(info, renderPass);
-            }
+        try (MeshData mesh = bufferBuilder.buildOrThrow()) {
+            renderType.draw(mesh);
+        } catch (Exception ignored) {
+            // empty mesh or render type mismatch: drop this frame's overlay geometry
         }
-        stagedVertexBuffer.endFrame();
     }
 
     static void emitLine(BufferBuilder bufferBuilder, PoseStack stack, double x1, double y1, double z1, double x2, double y2, double z2, float lineWidth) {
@@ -195,8 +128,8 @@ public interface IRenderer {
     ) {
         PoseStack.Pose pose = stack.last();
 
-        bufferBuilder.addVertex(pose, x1, y1, z1).setColor(color[0], color[1], color[2], color[3]).setNormal(pose, nx, ny, nz).setLineWidth(lineWidth);
-        bufferBuilder.addVertex(pose, x2, y2, z2).setColor(color[0], color[1], color[2], color[3]).setNormal(pose, nx, ny, nz).setLineWidth(lineWidth);
+        bufferBuilder.addVertex(pose, x1, y1, z1).setColor(color[0], color[1], color[2], color[3]).setNormal(pose, nx, ny, nz);
+        bufferBuilder.addVertex(pose, x2, y2, z2).setColor(color[0], color[1], color[2], color[3]).setNormal(pose, nx, ny, nz);
     }
 
     static void emitAABB(BufferBuilder bufferBuilder, PoseStack stack, AABB aabb, float lineWidth) {
@@ -211,7 +144,7 @@ public interface IRenderer {
         emitLine(bufferBuilder, stack, toDraw.minX, toDraw.maxY, toDraw.minZ, toDraw.maxX, toDraw.maxY, toDraw.minZ, 1.0, 0.0, 0.0, lineWidth);
         emitLine(bufferBuilder, stack, toDraw.maxX, toDraw.maxY, toDraw.minZ, toDraw.maxX, toDraw.maxY, toDraw.maxZ, 0.0, 0.0, 1.0, lineWidth);
         emitLine(bufferBuilder, stack, toDraw.maxX, toDraw.maxY, toDraw.maxZ, toDraw.minX, toDraw.maxY, toDraw.maxZ, -1.0, 0.0, 0.0, lineWidth);
-        emitLine(bufferBuilder, stack, toDraw.minX, toDraw.maxY, toDraw.maxZ, toDraw.minX, toDraw.maxY, toDraw.minZ, 0.0, 0.0, -1.0, lineWidth);
+        emitLine(bufferBuilder, stack, toDraw.minX, toDraw.maxY, toDraw.maxZ, toDraw.minX, toDraw.maxY, toDraw.minZ, 0.0, 1.0, 0.0, lineWidth);
         // corners
         emitLine(bufferBuilder, stack, toDraw.minX, toDraw.minY, toDraw.minZ, toDraw.minX, toDraw.maxY, toDraw.minZ, 0.0, 1.0, 0.0, lineWidth);
         emitLine(bufferBuilder, stack, toDraw.maxX, toDraw.minY, toDraw.minZ, toDraw.maxX, toDraw.maxY, toDraw.minZ, 0.0, 1.0, 0.0, lineWidth);
@@ -240,10 +173,11 @@ public interface IRenderer {
     }
 
     static RenderType beaconBeam(Identifier identifier, boolean bl) {
-        return BEACON_BEAM.apply(identifier, bl);
+        return RenderTypes.beaconBeam(identifier, bl);
     }
 
     static RenderType beaconBeam(Identifier identifier, boolean bl, boolean ignoreDepth) {
-        return ignoreDepth ? beaconBeam(identifier, bl) : RenderTypes.beaconBeam(identifier, bl);
+        // see class javadoc: depth testing is driven by the vanilla render type on this version
+        return RenderTypes.beaconBeam(identifier, bl);
     }
 }

@@ -15,21 +15,6 @@ permissions:
 
 jobs:
   build:
-    strategy:
-      fail-fast: false
-      matrix:
-        include:
-          # default (empty) builds the minecraft_version from gradle.properties (26.3)
-          - mc_version: ''
-            suffix: 'mc26.3'
-            experimental: false
-          # 26.1.2 is experimental: the render layer still targets the 26.3 API
-          - mc_version: '26.1.2'
-            suffix: 'mc26.1.2'
-            experimental: true
-
-    continue-on-error: ${{ matrix.experimental }}
-
     runs-on: ubuntu-latest
 
     steps:
@@ -50,35 +35,29 @@ jobs:
     - name: Build & test the Rust pathfinding engine
       run: |
         cd native
-        cargo test --release 2>&1 | tail -30
+        cargo test --release
         cargo build --release
         cd ..
 
-    - name: Build with Gradle (${{ matrix.suffix }})
-      run: |
-        VERSION="$(git describe --always --tags --first-parent | cut -c2-)"
-        if [ -n "${{ matrix.mc_version }}" ]; then
-          ./gradlew build -Pmod_version="$VERSION" -Pminecraft_version=${{ matrix.mc_version }}
-        else
-          ./gradlew build -Pmod_version="$VERSION"
-        fi
+    - name: Build with Gradle
+      run: ./gradlew build -Pmod_version="$(git describe --always --tags --first-parent | cut -c2-)"
 
-    - name: Archive Artifacts (${{ matrix.suffix }})
+    - name: Archive Artifacts
       uses: actions/upload-artifact@v7
       with:
-        name: Artifacts-${{ matrix.suffix }}
+        name: Artifacts
         path: dist/
 
-    - name: Archive mapping.txt (${{ matrix.suffix }})
+    - name: Archive mapping.txt
       uses: actions/upload-artifact@v7
       with:
-        name: Mappings-${{ matrix.suffix }}
+        name: Mappings
         path: mapping/
 
-    - name: Archive Rust native library (${{ matrix.suffix }})
+    - name: Archive Rust native library
       uses: actions/upload-artifact@v7
       with:
-        name: Rust-native-${{ matrix.suffix }}
+        name: Rust-native
         path: native/target/release/libbaritone_pathfinder.so
 
   publish:
@@ -92,15 +71,15 @@ jobs:
     - name: Download built jars
       uses: actions/download-artifact@v7
       with:
-        pattern: Artifacts-*
+        pattern: Artifacts
         merge-multiple: true
         path: jars
         if-no-files-found: ignore
 
-    - name: Download Rust native libraries
+    - name: Download Rust native library
       uses: actions/download-artifact@v7
       with:
-        pattern: Rust-native-*
+        pattern: Rust-native
         merge-multiple: true
         path: jars
         if-no-files-found: ignore
@@ -122,11 +101,5 @@ jobs:
       with:
         name: Baritone ${{ github.ref_name }}
         body_path: notes.txt
-        files: jars/*.jar
-        fail_on_unmatched_files: false
-
-    - name: Attach Rust native library to release
-      uses: softprops/action-gh-release@v2
-      with:
-        files: jars/*.so
+        files: jars/*
         fail_on_unmatched_files: false

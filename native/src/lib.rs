@@ -16,7 +16,12 @@ use crate::world;
 use crate::world::World;
 
 /// Layout must match Java's `RustBridge.PARAM_LAYOUT`:
-/// six f64 first, then fifteen i32 (natural C alignment, no internal padding).
+/// six f64 first, then nineteen i32 (natural C alignment, no internal padding).
+///
+/// Return codes: number of positions written (>= 1, start inclusive), 0 when no
+/// path was found, -1 when the output buffer is too small (required capacity is
+/// written to `out_cost`), -2 for an invalid goal type, -3 for an invalid world
+/// length, -4 for null pointers.
 #[repr(C)]
 #[derive(Clone, Copy)]
 pub struct BtParams {
@@ -60,6 +65,12 @@ pub extern "C" fn baritone_find_path(
     out_cost: *mut f64,
     out_costs: *mut f64,
 ) -> i32 {
+    if world_data.is_null() || params_ptr.is_null() || out_cost.is_null() {
+        return -4;
+    }
+    if out_capacity < 0 || (out_capacity > 0 && out_positions.is_null()) {
+        return -1;
+    }
     unsafe {
         let params: &BtParams = &*params_ptr;
         let world_len = (params.size_x as usize)
@@ -124,6 +135,7 @@ pub extern "C" fn baritone_find_path(
         };
 
         if positions.len() > out_capacity as usize {
+            // out_capacity was checked >= 0 above, so this cast is safe
             if !out_cost.is_null() {
                 *out_cost = positions.len() as f64;
             }
