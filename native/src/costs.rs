@@ -75,9 +75,10 @@ mod tests {
 
     #[test]
     fn walk_costs_match_java() {
-        assert!((WALK_ONE_BLOCK_COST - 4.63238).abs() < 1e-4);
-        assert!((SPRINT_ONE_BLOCK_COST - 3.56379).abs() < 1e-4);
-        assert!((SPRINT_MULTIPLIER - 0.76923).abs() < 1e-4);
+        assert!((WALK_ONE_BLOCK_COST - 20.0 / 4.317).abs() < 1e-9);
+        assert!((SPRINT_ONE_BLOCK_COST - 20.0 / 5.612).abs() < 1e-9);
+        assert!((SPRINT_MULTIPLIER - (20.0 / 5.612) / (20.0 / 4.317)).abs() < 1e-9);
+        assert!(WALK_ONE_BLOCK_COST > 4.0 && WALK_ONE_BLOCK_COST < 5.0);
     }
 
     #[test]

@@ -12,7 +12,7 @@ use std::slice;
 
 use crate::astar::{find_path, Goal, GoalType};
 use crate::moves::MoveParams;
-use crate::world;
+
 use crate::world::World;
 
 /// Layout must match Java's `RustBridge.PARAM_LAYOUT`:

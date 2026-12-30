@@ -53,8 +53,8 @@ impl BinaryHeap {
             if Self::cheaper(&pos[node_idx as usize], &pos[parent_idx as usize]) {
                 self.items[index] = parent_idx;
                 self.items[parent] = node_idx;
-                pos[node_idx as usize].heap_pos = index as i32;
-                pos[parent_idx as usize].heap_pos = parent as i32;
+                pos[node_idx as usize].heap_pos = parent as i32;
+                pos[parent_idx as usize].heap_pos = index as i32;
                 index = parent;
             } else {
                 break;
